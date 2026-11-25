@@ -1,0 +1,6 @@
+{"resource_changes":[
+ {"address":"aws_iot_thing.dispositivo","mode":"managed","change":{"actions":["no-op"],"importing":{"id":"test_1"}}},
+ {"address":"aws_iot_policy.dispositivo","mode":"managed","change":{"actions":["no-op"],"importing":{"id":"test_1-Policy"}}},
+ {"address":"aws_sns_topic.alarmas","mode":"managed","change":{"actions":["no-op"]}},
+ {"address":"data.archive_file.alarma","mode":"data","change":{"actions":["read"]}}
+]}

@@ -65,3 +65,14 @@ Thumbs.db
 # --- Claude Code ---
 .claude/
 CLAUDE.local.md
+
+# --- Terraform: el state y las variables llevan datos de tu cuenta ---
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+infra/terraform/plan.out
+infra/terraform/plan.json
+infra/terraform/build/
+infra/terraform/generado.tf

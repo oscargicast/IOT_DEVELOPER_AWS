@@ -1,0 +1,14 @@
+import+no-op aws_cloudwatch_log_group.alarma
+import+no-op aws_iam_policy.alarma_logs
+import+no-op aws_iam_policy.regla_republicar
+import+no-op aws_iam_role.alarma
+import+no-op aws_iam_role.regla_republicar
+import+no-op aws_iam_role_policy_attachment.alarma_logs
+import+no-op aws_iam_role_policy_attachment.regla_republicar
+import+no-op aws_iot_policy.dispositivo
+import+no-op aws_iot_thing.dispositivo
+import+no-op aws_iot_topic_rule.alarmas
+import+no-op aws_lambda_permission.regla_invoca_alarma
+import+no-op aws_sns_topic.alarmas
+import+update aws_sns_topic_subscription.correo
+import+update aws_lambda_function.alarma

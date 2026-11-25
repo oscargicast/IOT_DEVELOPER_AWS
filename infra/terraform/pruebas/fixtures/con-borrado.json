@@ -1,0 +1,1 @@
+{"resource_changes":[{"address":"aws_lambda_permission.regla_invoca_alarma","mode":"managed","change":{"actions":["delete","create"]}}]}

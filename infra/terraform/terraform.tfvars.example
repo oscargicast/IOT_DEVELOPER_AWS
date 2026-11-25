@@ -1,0 +1,4 @@
+# Copia este archivo como terraform.tfvars y rellena los dos valores.
+# terraform.tfvars está en el .gitignore: lleva tu cuenta y tu correo.
+cuenta_aws     = "123456789012"
+correo_alarmas = "tu@correo.com"
