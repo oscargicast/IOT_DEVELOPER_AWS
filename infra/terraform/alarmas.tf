@@ -5,11 +5,17 @@
 
 # ------------------------------------------------------------------ la regla
 
+# Dos cambios frente a la clase 5:
+#   - topic(3) AS dispositivo: la función necesita saber de quién es la
+#     alarma para recordar a quién ya avisó.
+#   - startswith(topic(3), 'test'): solo los dispositivos test*. esp32_1 sigue
+#     publicando, pero ya no dispara esta regla.
 resource "aws_iot_topic_rule" "alarmas" {
   name        = "alarmas_a_otro_topic"
+  description = "Avisa cuando un equipo test* levanta la bandera de alarma."
   enabled     = true
   sql_version = "2016-03-23"
-  sql         = "SELECT nivel, temp FROM 'fablab/planta1/+/telemetria' WHERE alarma = true"
+  sql         = "SELECT nivel, temp, topic(3) AS dispositivo FROM 'fablab/planta1/+/telemetria' WHERE alarma = true AND startswith(topic(3), 'test')"
 
   republish {
     role_arn = aws_iam_role.regla_republicar.arn
@@ -83,12 +89,24 @@ resource "aws_lambda_function" "alarma" {
   handler          = "lambda_function.lambda_handler"
   filename         = data.archive_file.alarma.output_path
   source_code_hash = data.archive_file.alarma.output_base64sha256
-  timeout          = 3
+  timeout          = 10 # paso 8.2 de la clase 5: se paga lo usado, no el límite
+
+  environment {
+    variables = {
+      TEMA_SNS        = aws_sns_topic.alarmas.arn
+      TABLA_AVISOS    = aws_dynamodb_table.avisos.name
+      NIVEL_DE_ALARMA = tostring(var.nivel_de_alarma)
+      ESPERA_MINUTOS  = tostring(var.espera_minutos)
+    }
+  }
 
   logging_config {
     log_format = "Text"
     log_group  = aws_cloudwatch_log_group.alarma.name
   }
+
+  # El código nuevo necesita sus permisos desde la primera invocación.
+  depends_on = [aws_iam_role_policy.puede_avisar, aws_iam_role_policy.recuerda_avisos]
 
   lifecycle {
     prevent_destroy = true
@@ -144,6 +162,52 @@ resource "aws_iam_role_policy_attachment" "alarma_logs" {
   policy_arn = aws_iam_policy.alarma_logs.arn
 }
 
+# Paso 10 de la clase 5: una acción, un recurso. Puede mandar correos a ESE
+# tema y a nada más.
+resource "aws_iam_role_policy" "puede_avisar" {
+  name = "puede-avisar"
+  role = aws_iam_role.alarma.name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = "sns:Publish"
+      Resource = aws_sns_topic.alarmas.arn
+    }]
+  })
+}
+
+# La memoria del «ya avisé». Escribe el aviso y lo borra si el correo falla.
+resource "aws_iam_role_policy" "recuerda_avisos" {
+  name = "recuerda-avisos"
+  role = aws_iam_role.alarma.name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["dynamodb:PutItem", "dynamodb:DeleteItem"]
+      Resource = aws_dynamodb_table.avisos.arn
+    }]
+  })
+}
+
+# Una fila por dispositivo: {dispositivo, avisado_en}. La clase 5 terminó
+# preguntando dónde iría este estado para que fuera fiable: aquí.
+resource "aws_dynamodb_table" "avisos" {
+  name           = "${local.prefijo}-avisos"
+  billing_mode   = "PROVISIONED"
+  read_capacity  = 1
+  write_capacity = 1
+  hash_key       = "dispositivo"
+
+  attribute {
+    name = "dispositivo"
+    type = "S"
+  }
+}
+
 resource "aws_cloudwatch_log_group" "alarma" {
   name = "/aws/lambda/alarma_tanque_v2"
 
@@ -170,7 +234,8 @@ resource "aws_lambda_permission" "regla_invoca_alarma" {
 # ------------------------------------------------------------------- correo
 
 resource "aws_sns_topic" "alarmas" {
-  name = "alarmas-tanque"
+  name         = "alarmas-tanque"
+  display_name = "Tanque FabLab" # el remitente de los correos (paso 7.5)
 
   lifecycle {
     prevent_destroy = true

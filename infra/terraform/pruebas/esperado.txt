@@ -1,3 +1,12 @@
+create aws_dynamodb_table.avisos
+create aws_dynamodb_table.telemetria
+create aws_iam_role.regla_guardar
+create aws_iam_role_policy.puede_avisar
+create aws_iam_role_policy.puede_guardar
+create aws_iam_role_policy.recuerda_avisos
+create aws_iot_topic_rule.guardar
+create aws_s3_bucket.telemetria
+create aws_s3_bucket_public_access_block.telemetria
 import+no-op aws_cloudwatch_log_group.alarma
 import+no-op aws_iam_policy.alarma_logs
 import+no-op aws_iam_policy.regla_republicar
@@ -7,8 +16,8 @@ import+no-op aws_iam_role_policy_attachment.alarma_logs
 import+no-op aws_iam_role_policy_attachment.regla_republicar
 import+no-op aws_iot_policy.dispositivo
 import+no-op aws_iot_thing.dispositivo
-import+no-op aws_iot_topic_rule.alarmas
 import+no-op aws_lambda_permission.regla_invoca_alarma
-import+no-op aws_sns_topic.alarmas
-import+update aws_sns_topic_subscription.correo
+import+update aws_iot_topic_rule.alarmas
 import+update aws_lambda_function.alarma
+import+update aws_sns_topic.alarmas
+import+update aws_sns_topic_subscription.correo
