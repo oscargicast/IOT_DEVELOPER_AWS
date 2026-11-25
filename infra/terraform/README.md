@@ -1,7 +1,7 @@
 # Terraform del laboratorio
 
-Lo mismo que describen `../laboratorio.yaml` y `../clase6.yaml` (las plantillas
-del profesor), pero **sobre los recursos que ya existen** en la cuenta y solo
+Lo mismo que describen `../laboratorio.yaml`, `../clase6.yaml` y `../clase7.yaml`
+(las plantillas del profesor), pero **sobre los recursos que ya existen** en la cuenta y solo
 para los dispositivos `test*`. Lo que ya estaba se **importa**: Terraform lo
 anota y no lo recrea. Solo se crea lo que faltaba.
 
@@ -11,6 +11,27 @@ anota y no lo recrea. Solo se crea lo que faltaba.
 | `ReglaAlarmas`, `Funcion`, `TemaAlarmas`… | `alarmas_a_otro_topic`, `alarma_tanque_v2`, `alarmas-tanque` (importados) |
 | `Tabla`, `Bucket`, `ReglaGuardar` | `test-1-telemetria`, `test-1-telemetria-<cuenta>`, `test_1_guardar` (nuevos) |
 | — (la tarea) | `test-1-avisos`: el «ya avisé» de la Lambda (nuevo) |
+| `Api`, `UrlApi`, `ReglaMetrica` (clase 7) | `test-1-api` con su URL, `test_1_metricas` (nuevos) |
+
+## La clase 7: una API pública, pero acotada
+
+El panel del laboratorio 07 es una página en tu navegador y no sabe firmar
+peticiones, así que la API no lleva autenticación: **quien tenga la URL puede
+leer la telemetría de `test_1`**. Frente a la plantilla, cuatro cierres:
+
+| Plantilla | Aquí | Por qué |
+|---|---|---|
+| CORS `*` | Solo `localhost:8082` | El panel corre ahí; ninguna otra web la usa desde un navegador |
+| `InvokeFunction` para `"*"` | Solo si entra por la URL (`invoked_via_function_url`) | Sin eso, cualquier cuenta podría invocarla directo |
+| Sin tope | 2 ejecuciones a la vez | Una URL pública se puede martillar; la cuenta tiene 40 en total |
+| Métrica de todos, `PutMetricData` libre | Solo `test*`, solo en `FabLab/Tanques` | Lo mínimo para lo que hace |
+
+CORS no frena un `curl`: solo al navegador. Lo que de verdad protege la URL es
+que es larga y aleatoria. Cuando termines el curso, bórrala (ver abajo).
+
+**Costo:** con el simulador encendido 24/7 (un mensaje cada 2 s), los PUT de
+S3 y la métrica de CloudWatch salen hasta unos US$10 al mes. Encendido solo
+en clase, centavos. Apaga el simulador al terminar (paso 12 de la clase 5).
 
 ## La tarea: un solo correo
 
@@ -27,7 +48,7 @@ vez, solo uno gana y manda el correo. Pasados 30 minutos (`espera_minutos`), el
 siguiente aviso vuelve a ganar.
 
 ```bash
-python3 -m pytest -q lambda/alarma     # 4 pruebas, sin tocar AWS
+python3 -m pytest -q lambda     # 7 pruebas (alarma y API), sin tocar AWS
 ```
 
 ## Cómo se usa
@@ -52,12 +73,18 @@ actualiza esa lista primero: es la prueba que falla antes del cambio.
   recrearlos, el dispositivo se quedaría sin conexión, y la llave privada no
   se recupera.
 - **El estado del shadow.** Son datos, no infraestructura.
-- **La clase 7.**
 
 Todo lo importado lleva `prevent_destroy`: un `terraform destroy` no puede
 borrar lo que hiciste a mano.
 
-## Quitar solo lo de la clase 6
+## Quitar solo la API de la clase 7
+
+```bash
+terraform destroy -target=aws_lambda_permission.api_invocar -target=aws_lambda_permission.api_url \
+  -target=aws_lambda_function_url.api -target=aws_lambda_function.api
+```
+
+## Quitar la clase 6 (y con ella la 7, que lee sus datos)
 
 Vacía el bucket (`aws s3 rm s3://test-1-telemetria-<cuenta> --recursive`) y:
 

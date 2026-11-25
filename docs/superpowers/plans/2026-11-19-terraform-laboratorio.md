@@ -74,6 +74,15 @@ Fuera: `esp32_1`, `esp32_1-Policy`, `politicas_tipo1`, los certificados y sus ad
 - [ ] `plan_seguro.sh` → `PLAN OK` → `terraform apply plan.out` → `terraform plan -detailed-exitcode` = 0.
 - [ ] Prueba real con el simulador en alarma: filas en `test-1-telemetria` (solo `test_1`), objetos en S3, **un solo** `correo enviado` y el resto `ya avisado` en los logs, `Failure` = 0.
 
+### Tarea 3b: La clase 7 (añadida el 2026-11-25)
+
+**Files:** Create `infra/terraform/analitica.tf`, `infra/terraform/lambda/api/{lambda_function.py,test_api.py}`. Modify `salidas.tf`, `pruebas/esperado.txt`.
+
+- [x] Código de la API copiado tal cual de `clase7.yaml`, más 3 pruebas con `Stubber`. Una de ellas comprueba que el código no pone `Access-Control-Allow-Origin`.
+- [x] Igual que `RolApi`, `Api`, `UrlApi`, `PermisoUrl`, `PermisoInvocar`, `RolMetrica` y `ReglaMetrica`, con cuatro cierres: CORS solo `localhost:8082`, `invoked_via_function_url = true`, `reserved_concurrent_executions = 2` (la cuenta tiene un tope de 40) y métrica solo `test*`, con `cloudwatch:namespace` acotado.
+- [x] Plan: 14 a importar, 20 a crear, 4 a cambiar, 0 a borrar → `PLAN OK`.
+- [ ] Tras el apply: `curl` a la URL devuelve filas de `test_1`, el panel en `localhost:8082` las muestra y aparece la métrica `FabLab/Tanques · test_1-nivel`.
+
 ### Tarea 4: README de `infra/terraform/`
 
 - [ ] Cómo correrlo, qué equivale a qué de la plantilla, qué queda fuera y cómo borrar solo lo creado.
