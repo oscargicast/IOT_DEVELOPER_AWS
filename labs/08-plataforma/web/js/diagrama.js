@@ -1,0 +1,132 @@
+// Geometría: lo único de esta herramienta que tiene algo de matemática.
+
+// El camino de una flecha entre dos cajas.
+//
+// Hacia adelante (de izquierda a derecha) va en codo: sale por el lado
+// derecho, se desplaza hasta la mitad, sube o baja, y entra por el lado
+// izquierdo. Hacia atrás —la API, que está abajo y lee de los almacenes,
+// que están arriba— sube por un pasillo libre a la derecha y entra por
+// el lado derecho del destino.
+// «via» lo dice el modelo, no se adivina aquí. Las dos flechas de la
+// API van al pasillo aunque sus cajas de destino estén a la derecha:
+// si fueran en codo como las demás, sus etiquetas caerían en el mismo
+// hueco que la de CloudWatch y se amontonarían las tres.
+export function ruta(a, b, i = 0, pasillo = 1045, via = null) {
+  const ax = a.x + a.w, ay = a.y + a.h / 2;
+  const by = b.y + b.h / 2;
+
+  if (via !== "pasillo" && b.x >= ax) {
+    if (Math.abs(ay - by) < 2) return `M${ax} ${ay} H${b.x}`;
+    // El desplazamiento por índice evita que dos flechas que salen de
+    // la misma caja se pisen en el tramo vertical.
+    const m = ax + (b.x - ax) / 2 + (i % 3) * 9;
+    return `M${ax} ${ay} H${m} V${by} H${b.x}`;
+  }
+
+  const p = pasillo + (i % 3) * 14;
+  return `M${ax} ${ay} H${p} V${by} H${b.x + b.w}`;
+}
+
+// Punto medio del camino, para colgar ahí la etiqueta.
+export function medio(a, b, pasillo = 1045, via = null) {
+  const ax = a.x + a.w, ay = a.y + a.h / 2;
+  const by = b.y + b.h / 2;
+  if (via !== "pasillo" && b.x >= ax) return { x: ax + (b.x - ax) / 2, y: (ay + by) / 2 - 7 };
+  return { x: pasillo, y: (ay + by) / 2 };
+}
+
+// Cuánto sitio hay de verdad para la etiqueta de esta flecha: el hueco
+// entre las dos cajas, menos un margen para que el texto no bese el
+// borde. Las flechas que van hacia atrás cuelgan del pasillo, y ahí el
+// espacio libre no es un hueco entre columnas sino la banda vacía a la
+// derecha del dibujo, que es más ancha.
+// En el pasillo el límite no es un hueco entre columnas: es la banda
+// vacía que queda entre CloudWatch, que acaba en 975, y SNS, que
+// empieza en 1120. Son 145 px y la etiqueta se centra en 1045, así que
+// 110 deja unos 17 px de aire a cada lado.
+export function hueco(a, b, ancho = 1400, pasillo = 1045, via = null) {
+  if (via !== "pasillo" && b.x >= a.x + a.w) {
+    return Math.max(60, b.x - (a.x + a.w) - 12);
+  }
+  return 110;
+}
+
+// Partir una etiqueta en las líneas que quepan en ese hueco.
+//
+// En el modo «qué pasa» las etiquetas son cortas (PutItem, SELECT *) y
+// casi siempre salen de una pieza. En el modo «qué lo autoriza» son
+// frases enteras —«Rol de la regla + política de recurso de la Lambda»—
+// y de una pieza se meterían por debajo de media docena de cajas. Por
+// eso se parten aquí y no se recortan: la frase completa ES el
+// contenido de ese modo, y una frase cortada con puntos suspensivos no
+// enseña nada.
+//
+// El ancho se calcula contando caracteres porque la fuente es
+// monoespaciada: en una proporcional habría que medir de verdad con
+// measureText, pero aquí cada letra ocupa lo mismo y la cuenta sale
+// exacta.
+export function partir(texto, anchoMax, anchoChar = 6.1) {
+  const porLinea = Math.max(6, Math.floor(anchoMax / anchoChar));
+  const lineas = [];
+  let actual = "";
+  for (const palabra of String(texto || "").split(/\s+/).filter(Boolean)) {
+    if (!actual) {
+      actual = palabra;
+    } else if ((actual + " " + palabra).length <= porLinea) {
+      actual += " " + palabra;
+    } else {
+      lineas.push(actual);
+      actual = palabra;
+    }
+    // Una palabra sola más larga que la línea (una ARN, un nombre de
+    // acción) se parte por donde toque: mejor cortada que desbordada.
+    while (actual.length > porLinea) {
+      lineas.push(actual.slice(0, porLinea));
+      actual = actual.slice(porLinea);
+    }
+  }
+  if (actual) lineas.push(actual);
+  return lineas.length ? lineas : [""];
+}
+
+// Una línea en SVG con los niveles que han ido llegando. Sin librerías.
+export function curva(filas, ancho = 640, alto = 150) {
+  const v = filas
+    .map((f) => ({ x: f.momento, y: Number(f.nivel) }))
+    .filter((p) => !isNaN(p.y));
+  if (v.length < 2) return null;
+
+  const ys = v.map((p) => p.y);
+  let min = Math.min(...ys), max = Math.max(...ys);
+  if (max - min < 1) max = min + 1;
+
+  const m = 12;
+  const px = (i) => m + (i * (ancho - 2 * m)) / (v.length - 1);
+  const py = (y) => alto - m - ((y - min) * (alto - 2 * m)) / (max - min);
+
+  return {
+    linea: v.map((p, i) => `${px(i).toFixed(1)},${py(p.y).toFixed(1)}`).join(" "),
+    min, max, alto, ancho, enY: py,
+    desde: v[0].x, hasta: v[v.length - 1].x,
+  };
+}
+
+// DynamoDB devuelve ordenado; S3 no. Ordenar aquí no es un detalle de
+// programación: es la diferencia entre las dos formas de guardar.
+export function ordenar(filas) {
+  return [...filas].sort((a, b) =>
+    String(a.momento).localeCompare(String(b.momento)));
+}
+
+// La banda de color del borde superior de cada caja. Es un path y no un
+// rect porque tiene que llevar las dos esquinas de arriba redondeadas
+// igual que la caja (rx=12) y las dos de abajo en pico. Un rect con rx
+// redondearía las cuatro.
+export function banda(n, alto = 15, r = 12) {
+  const { x, y, w } = n;
+  return `M ${x} ${y + alto} L ${x} ${y + r}` +
+         ` Q ${x} ${y} ${x + r} ${y}` +
+         ` L ${x + w - r} ${y}` +
+         ` Q ${x + w} ${y} ${x + w} ${y + r}` +
+         ` L ${x + w} ${y + alto} Z`;
+}

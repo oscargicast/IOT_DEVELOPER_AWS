@@ -2,6 +2,15 @@
 <title>Qué es una Lambda</title>
 <desc>Un evento entra, AWS Lambda lo recibe y ejecuta una función que escribió el usuario, y de ahí salen las acciones. Dentro del servicio solo hay una cosa escrita por el usuario: el cuerpo de la función. Todo lo demás lo pone AWS.</desc>
 
+<!-- Colores: las cajas que son un servicio de AWS llevan el color
+     oficial de su CATEGORIA (AWS Architecture Icons). El resto -
+     titulo, flechas, texto, y lo que es tuyo - sigue con la paleta del
+     curso. Verde #7AA116 IoT y Storage · naranja #ED7100 Compute ·
+     magenta #C925D1 Database · rosa #E7157B App Integration y
+     Management · rojo #DD344C IAM · squid #232F3E lo generico. Para
+     texto pequeno va la variante oscura de al lado, porque el color
+     oficial sobre blanco se queda en 3:1. -->
+
 <defs>
 <marker id="pLa" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#0D6E6E"/></marker>
 </defs>
@@ -17,11 +26,11 @@
 <text x="115" y="253" font-size="15" fill="#FFFFFF">(tu mensaje)</text>
 
 <!-- el servicio -->
-<rect x="250" y="120" width="480" height="225" rx="16" fill="#E6F5F3" stroke="#0D6E6E" stroke-width="3"/>
-<text x="490" y="155" font-size="22" font-weight="600" fill="#0B5C5C">AWS Lambda</text>
+<rect x="250" y="120" width="480" height="225" rx="16" fill="#FDF0E3" stroke="#ED7100" stroke-width="3"/>
+<text x="490" y="155" font-size="22" font-weight="600" fill="#B85900">AWS Lambda</text>
 
 <!-- lo único tuyo -->
-<rect x="285" y="175" width="410" height="140" rx="12" fill="#FFFFFF" stroke="#0D6E6E" stroke-width="2"/>
+<rect x="285" y="175" width="410" height="140" rx="12" fill="#FFFFFF" stroke="#ED7100" stroke-width="2"/>
 <text x="490" y="205" font-size="15" fill="#4A5663">lo único que escribes tú</text>
 <text x="490" y="245" font-size="19" fill="#16202B">def handler(event, context):</text>
 <text x="490" y="280" font-size="19" fill="#16202B">    ...</text>

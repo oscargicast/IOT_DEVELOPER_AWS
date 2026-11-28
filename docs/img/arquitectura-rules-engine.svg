@@ -2,6 +2,14 @@
 <title>Rules Engine</title>
 <desc>El dispositivo publica su telemetría en AWS IoT Core. Dentro, una regla con una consulta SQL decide qué mensajes importan y los manda a tres destinos a la vez: otro topic, una función Lambda y un correo. La regla vive en AWS y funciona sin ningún programa encendido del usuario.</desc>
 
+<!-- Colores: las cajas que son un servicio de AWS llevan el color
+     oficial de su CATEGORIA (AWS Architecture Icons). El resto -
+     titulo, flechas, texto, y lo que es tuyo - sigue con la paleta del
+     curso. Verde #7AA116 IoT y Storage · naranja #ED7100 Compute ·
+     magenta #C925D1 Database · rosa #E7157B App Integration y
+     Management. Para texto pequeno va la variante oscura de al lado,
+     porque el color oficial sobre blanco se queda en 3:1. -->
+
 <defs>
 <marker id="pRe" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#0D6E6E"/></marker>
 </defs>
@@ -16,22 +24,25 @@
 <text x="140" y="273" font-size="26" font-weight="700" fill="#FFFFFF">Dispositivo</text>
 
 <!-- AWS IoT Core con la regla dentro -->
-<rect x="320" y="140" width="280" height="250" rx="16" fill="#E6F5F3" stroke="#0D6E6E" stroke-width="3"/>
-<text x="460" y="178" font-size="22" font-weight="600" fill="#0B5C5C">AWS IoT Core</text>
+<rect x="320" y="140" width="280" height="250" rx="16" fill="#F2F7E6" stroke="#7AA116" stroke-width="3"/>
+<text x="460" y="178" font-size="22" font-weight="600" fill="#5C7D10">AWS IoT Core</text>
 
-<rect x="350" y="205" width="220" height="140" rx="12" fill="#FFFFFF" stroke="#0D6E6E" stroke-width="2"/>
-<text x="460" y="247" font-size="26" font-weight="700" fill="#0B5C5C">Regla</text>
+<rect x="350" y="205" width="220" height="140" rx="12" fill="#FFFFFF" stroke="#7AA116" stroke-width="2"/>
+<text x="460" y="247" font-size="26" font-weight="700" fill="#5C7D10">Regla</text>
 <text x="460" y="285" font-size="18" fill="#16202B">SELECT * FROM …</text>
 <text x="460" y="312" font-size="18" fill="#16202B">WHERE alarma = true</text>
 
 <!-- Destinos -->
-<rect x="700" y="150" width="240" height="70" rx="14" fill="#16202B"/>
+<!-- Los tres destinos, cada uno del color de su categoria: otro topic
+     sigue siendo IoT Core, la Lambda es Compute y el correo sale por
+     SNS, que es Application Integration. -->
+<rect x="700" y="150" width="240" height="70" rx="14" fill="#7AA116"/>
 <text x="820" y="193" font-size="24" font-weight="700" fill="#FFFFFF">Otro topic</text>
 
-<rect x="700" y="250" width="240" height="70" rx="14" fill="#16202B"/>
+<rect x="700" y="250" width="240" height="70" rx="14" fill="#ED7100"/>
 <text x="820" y="293" font-size="24" font-weight="700" fill="#FFFFFF">Lambda</text>
 
-<rect x="700" y="350" width="240" height="70" rx="14" fill="#16202B"/>
+<rect x="700" y="350" width="240" height="70" rx="14" fill="#E7157B"/>
 <text x="820" y="393" font-size="24" font-weight="700" fill="#FFFFFF">Correo</text>
 </g>
 

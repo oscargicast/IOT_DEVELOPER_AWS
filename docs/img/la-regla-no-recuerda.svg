@@ -2,6 +2,15 @@
 <title>La regla no recuerda nada</title>
 <desc>Tres mensajes llegan uno tras otro. La misma regla los evalúa por separado: descarta el primero, avisa con el segundo y vuelve a avisar con el tercero, porque no sabe que ya avisó. Entre una evaluación y la siguiente no hay memoria.</desc>
 
+<!-- Colores: las cajas que son un servicio de AWS llevan el color
+     oficial de su CATEGORIA (AWS Architecture Icons). El resto -
+     titulo, flechas, texto, y lo que es tuyo - sigue con la paleta del
+     curso. Verde #7AA116 IoT y Storage · naranja #ED7100 Compute ·
+     magenta #C925D1 Database · rosa #E7157B App Integration y
+     Management · rojo #DD344C IAM · squid #232F3E lo generico. Para
+     texto pequeno va la variante oscura de al lado, porque el color
+     oficial sobre blanco se queda en 3:1. -->
+
 <defs>
 <marker id="pNo" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#0D6E6E"/></marker>
 </defs>
@@ -15,24 +24,24 @@
 <rect x="50" y="105" width="260" height="86" rx="12" fill="#FFFFFF" stroke="#0D6E6E" stroke-width="2"/>
 <text x="180" y="134" font-size="15" fill="#4A5663">mensaje 1 · t = 0 s</text>
 <text x="180" y="166" font-size="17" fill="#16202B">{"nivel":70,"alarma":false}</text>
-<rect x="105" y="222" width="150" height="50" rx="10" fill="#E6F5F3" stroke="#0D6E6E" stroke-width="2.5"/>
-<text x="180" y="254" font-size="21" font-weight="700" fill="#0B5C5C">Regla</text>
+<rect x="105" y="222" width="150" height="50" rx="10" fill="#F2F7E6" stroke="#7AA116" stroke-width="2.5"/>
+<text x="180" y="254" font-size="21" font-weight="700" fill="#5C7D10">Regla</text>
 <text x="180" y="332" font-size="20" font-weight="700" fill="#4A5663">descarta</text>
 
 <!-- mensaje 2 -->
 <rect x="370" y="105" width="260" height="86" rx="12" fill="#FFFFFF" stroke="#0D6E6E" stroke-width="2"/>
 <text x="500" y="134" font-size="15" fill="#4A5663">mensaje 2 · t = 2 s</text>
 <text x="500" y="166" font-size="17" fill="#16202B">{"nivel":85,"alarma":true}</text>
-<rect x="425" y="222" width="150" height="50" rx="10" fill="#E6F5F3" stroke="#0D6E6E" stroke-width="2.5"/>
-<text x="500" y="254" font-size="21" font-weight="700" fill="#0B5C5C">Regla</text>
-<text x="500" y="332" font-size="20" font-weight="700" fill="#0D6E6E">avisa</text>
+<rect x="425" y="222" width="150" height="50" rx="10" fill="#F2F7E6" stroke="#7AA116" stroke-width="2.5"/>
+<text x="500" y="254" font-size="21" font-weight="700" fill="#5C7D10">Regla</text>
+<text x="500" y="332" font-size="20" font-weight="700" fill="#5C7D10">avisa</text>
 
 <!-- mensaje 3 -->
 <rect x="690" y="105" width="260" height="86" rx="12" fill="#FFFFFF" stroke="#0D6E6E" stroke-width="2"/>
 <text x="820" y="134" font-size="15" fill="#4A5663">mensaje 3 · t = 4 s</text>
 <text x="820" y="166" font-size="17" fill="#16202B">{"nivel":88,"alarma":true}</text>
-<rect x="745" y="222" width="150" height="50" rx="10" fill="#E6F5F3" stroke="#0D6E6E" stroke-width="2.5"/>
-<text x="820" y="254" font-size="21" font-weight="700" fill="#0B5C5C">Regla</text>
+<rect x="745" y="222" width="150" height="50" rx="10" fill="#F2F7E6" stroke="#7AA116" stroke-width="2.5"/>
+<text x="820" y="254" font-size="21" font-weight="700" fill="#5C7D10">Regla</text>
 <text x="820" y="332" font-size="20" font-weight="700" fill="#D94F6E">avisa otra vez</text>
 </g>
 

@@ -35,7 +35,8 @@ Al finalizar el curso, el participante será capaz de:
    procesarlos con AWS Lambda.
 3. **Almacenar telemetría** en la base de datos adecuada a cada caso de uso
    (DynamoDB, S3, Timestream).
-4. **Visualizar datos** en dashboards interactivos con Amazon QuickSight.
+4. **Consultar y visualizar** lo que guardaste: una API propia con Lambda y su
+   dirección HTTPS, métricas en CloudWatch y un panel que las usa.
 5. **Implementar seguridad IoT**: políticas de mínimo privilegio, monitoreo con
    Device Defender y un sistema de alertas.
 6. **Integrar múltiples servicios AWS** en soluciones end-to-end, del
@@ -75,15 +76,17 @@ Al finalizar el curso, el participante será capaz de:
 17. **Lab:** almacenar telemetría en DynamoDB
 18. S3 y Timestream para datos históricos
 
-### Día 7 — Analytics y visualización
-19. AWS IoT Analytics: pipeline completo
-20. **Lab:** configurar el pipeline de analytics
-21. QuickSight: dashboard de monitoreo IoT
+### Día 7 — Preguntar y ver
+19. Lo que va **delante** de los datos: una Lambda que recibe preguntas por
+    HTTPS y contesta
+20. **Lab:** la API con su Function URL, y un panel que la consulta
+21. La métrica que no hubo que programar: del Rules Engine a CloudWatch
 
 ### Día 8 — Seguridad y proyecto final
-22. Seguridad IoT y Device Defender
-23. Monitoreo con CloudWatch y alertas
-24. **Proyecto integrador:** deploy del sistema completo
+22. Seguridad IoT: las tres identidades del curso y el mínimo privilegio
+23. **Lab:** tu sistema entero en una pantalla — qué autoriza cada flecha, qué
+    línea de YAML creó cada caja y qué hay de verdad en tu cuenta
+24. **Proyecto integrador:** desplegar el sistema completo desde la plantilla
 
 ---
 
@@ -93,12 +96,16 @@ Sistema de monitoreo completo, construido de forma incremental a lo largo del
 curso:
 
 ```
-Dispositivo IoT  ──►  AWS IoT Core  ──►  Rules Engine + Lambda
+Dispositivo IoT  ──►  AWS IoT Core  ──►  Rules Engine
                                                │
-                              ┌────────────────┼────────────────┐
-                              ▼                ▼                ▼
-                        DynamoDB + S3      QuickSight          SNS
-                        (almacenamiento)   (dashboard)        (alertas)
+                        ┌──────────────────────┼──────────────────────┐
+                        ▼                      ▼                      ▼
+                  DynamoDB + S3          Lambda + SNS            CloudWatch
+                 (almacenamiento)          (alertas)              (métricas)
+                        ▲
+                        │ HTTPS
+                  Lambda + Function URL  ◄──  tu panel
+                     (la API)                (clase 7)
 ```
 
 ---
@@ -136,13 +143,18 @@ El contenido se irá publicando por sesión a medida que avanza el curso.
 │   ├── clases/                  Las diapositivas de cada clase
 │   └── img/                     Diagramas de las clases
 ├── infra/
-│   ├── clase6.yaml             El almacenamiento, en cuatro recursos
-│   └── laboratorio.yaml        Todo el laboratorio en una plantilla
+│   ├── laboratorio.yaml        Todo el laboratorio: la plantilla de producción
+│   ├── clase5-alarmas.yaml     Solo el tema de SNS (parte de laboratorio.yaml)
+│   ├── clase6.yaml             Documenta el almacenamiento (parte de laboratorio.yaml)
+│   └── clase7.yaml             Documenta la API y la métrica (parte de laboratorio.yaml)
 └── labs/
     ├── 02-protocolos/           HTTP y MQTT, con broker real
     ├── 03-iot-core/             Tu primer dispositivo en AWS
     ├── 04-device-shadow/        El gemelo digital
-    └── 05-rules-engine/         Reglas, Lambda y alertas por correo
+    ├── 05-rules-engine/         Reglas, Lambda y alertas por correo
+    ├── 06-almacenamiento/       DynamoDB, S3 y CloudFormation
+    ├── 07-analitica/            La API con Function URL, y un panel
+    └── 08-plataforma/           Tu sistema entero en una pantalla
 ```
 
 ### Diapositivas
@@ -151,6 +163,7 @@ El contenido se irá publicando por sesión a medida que avanza el curso.
 |---|---|
 | 4 | [AWS IoT Core (parte 2) — Device Shadow](docs/clases/clase-04-aws-iot-core-parte-2.pdf) |
 | 5 | [Rules Engine y Lambda](docs/clases/clase-05-rules-engine-y-lambda.pdf) |
+| 6 | [Almacenamiento y CloudFormation](docs/clases/clase-06-almacenamiento-y-cloudformation.pdf) |
 
 ### Laboratorios disponibles
 
@@ -161,13 +174,19 @@ El contenido se irá publicando por sesión a medida que avanza el curso.
 | [04 · Device Shadow](labs/04-device-shadow/) | Controlar un equipo que puede estar apagado, y las dos identidades: certificado para el dispositivo, IAM para la aplicación |
 | [05 · Rules Engine y Lambda](labs/05-rules-engine/) | Que los datos hagan algo solos: una regla que filtra, una Lambda que decide y un correo cuando el tanque se desborda. Trae un simulador local para entender la regla antes de tocar la consola |
 | [06 · Almacenamiento](labs/06-almacenamiento/) | Que los datos queden guardados, en DynamoDB y en S3 — y montado **sin un solo clic**, con una plantilla de CloudFormation que se lee, se cambia y se borra entera |
+| [07 · Preguntar y ver](labs/07-analitica/) | Lo que va **delante** de los datos: una Lambda con su propia dirección HTTPS que recibe preguntas y contesta, un panel que la usa, y la métrica de CloudWatch que no hubo que programar |
+| [08 · Tu sistema, entero](labs/08-plataforma/) | Las ocho clases en una pantalla: qué autoriza cada flecha, qué línea de YAML creó cada caja, qué se rompe si quitas una, y **qué hay de verdad en tu cuenta ahora mismo** |
 
-Cada laboratorio tiene su propio `README.md` con el paso a paso y un script
-`comprobar.py` que revisa que todo esté en su sitio antes de empezar. Si algo
-falla, ejecútalo: te dice exactamente qué falta y cómo arreglarlo.
+Cada laboratorio tiene su propio `README.md` con el paso a paso. Los que
+tocan tu cuenta de AWS —**03, 04 y 06**— traen además un `comprobar.py` que
+revisa que todo esté en su sitio antes de empezar: si algo falla, ejecútalo y
+te dice exactamente qué falta y cómo arreglarlo.
+
+Del 07 en adelante esa comprobación la hace la propia herramienta en
+pantalla, que para eso la abres.
 
 > **¿Te perdiste una clase, o quieres volver a empezar de cero?**
-> [`infra/laboratorio.yaml`](infra/) levanta todo lo de las clases 3 a 6 con
+> [`infra/laboratorio.yaml`](infra/) levanta todo lo de las clases 3 a 7 con
 > un comando — y lo borra con otro, que es lo que de verdad se agradece al
 > terminar el curso.
 

@@ -2,6 +2,15 @@
 <title>La anatomía de una regla</title>
 <desc>Una regla tiene cuatro partes en orden. FROM dice de qué topics escucha. WHERE dice cuáles mensajes importan. SELECT dice qué parte del mensaje se lleva. Y la acción dice qué hacer con el resultado. Las tres primeras forman la consulta; la cuarta es lo que ocurre.</desc>
 
+<!-- Colores: las cajas que son un servicio de AWS llevan el color
+     oficial de su CATEGORIA (AWS Architecture Icons). El resto -
+     titulo, flechas, texto, y lo que es tuyo - sigue con la paleta del
+     curso. Verde #7AA116 IoT y Storage · naranja #ED7100 Compute ·
+     magenta #C925D1 Database · rosa #E7157B App Integration y
+     Management · rojo #DD344C IAM · squid #232F3E lo generico. Para
+     texto pequeno va la variante oscura de al lado, porque el color
+     oficial sobre blanco se queda en 3:1. -->
+
 <defs>
 <marker id="pAn" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#0D6E6E"/></marker>
 </defs>
@@ -14,26 +23,26 @@
 <text x="860" y="112" font-size="20" font-weight="600" fill="#4A5663">LA ACCIÓN</text>
 
 <!-- 1. FROM -->
-<rect x="40" y="135" width="200" height="180" rx="14" fill="#E6F5F3" stroke="#0D6E6E" stroke-width="2.5"/>
-<text x="140" y="178" font-size="25" font-weight="700" fill="#0B5C5C">FROM</text>
+<rect x="40" y="135" width="200" height="180" rx="14" fill="#F2F7E6" stroke="#7AA116" stroke-width="2.5"/>
+<text x="140" y="178" font-size="25" font-weight="700" fill="#5C7D10">FROM</text>
 <text x="140" y="215" font-size="17" fill="#16202B">¿de qué topics</text>
 <text x="140" y="238" font-size="17" fill="#16202B">escucho?</text>
-<text x="140" y="283" font-size="14" fill="#0D6E6E">fablab/planta1/+</text>
-<text x="140" y="302" font-size="14" fill="#0D6E6E">/telemetria</text>
+<text x="140" y="283" font-size="14" fill="#5C7D10">fablab/planta1/+</text>
+<text x="140" y="302" font-size="14" fill="#5C7D10">/telemetria</text>
 
 <!-- 2. WHERE -->
-<rect x="280" y="135" width="200" height="180" rx="14" fill="#E6F5F3" stroke="#0D6E6E" stroke-width="2.5"/>
-<text x="380" y="178" font-size="25" font-weight="700" fill="#0B5C5C">WHERE</text>
+<rect x="280" y="135" width="200" height="180" rx="14" fill="#F2F7E6" stroke="#7AA116" stroke-width="2.5"/>
+<text x="380" y="178" font-size="25" font-weight="700" fill="#5C7D10">WHERE</text>
 <text x="380" y="215" font-size="17" fill="#16202B">¿cuáles me</text>
 <text x="380" y="238" font-size="17" fill="#16202B">importan?</text>
-<text x="380" y="292" font-size="14" fill="#0D6E6E">alarma = true</text>
+<text x="380" y="292" font-size="14" fill="#5C7D10">alarma = true</text>
 
 <!-- 3. SELECT -->
-<rect x="520" y="135" width="200" height="180" rx="14" fill="#E6F5F3" stroke="#0D6E6E" stroke-width="2.5"/>
-<text x="620" y="178" font-size="25" font-weight="700" fill="#0B5C5C">SELECT</text>
+<rect x="520" y="135" width="200" height="180" rx="14" fill="#F2F7E6" stroke="#7AA116" stroke-width="2.5"/>
+<text x="620" y="178" font-size="25" font-weight="700" fill="#5C7D10">SELECT</text>
 <text x="620" y="215" font-size="17" fill="#16202B">¿qué me llevo</text>
 <text x="620" y="238" font-size="17" fill="#16202B">de cada uno?</text>
-<text x="620" y="292" font-size="14" fill="#0D6E6E">nivel, temp</text>
+<text x="620" y="292" font-size="14" fill="#5C7D10">nivel, temp</text>
 
 <!-- 4. ACCIÓN -->
 <rect x="760" y="135" width="200" height="180" rx="14" fill="#16202B"/>

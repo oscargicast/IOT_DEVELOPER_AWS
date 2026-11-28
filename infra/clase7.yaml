@@ -2,6 +2,11 @@
 #  CLASE 7 · Preguntar y ver
 # =====================================================================
 #
+#  DOCUMENTACION. La plantilla de produccion es infra/laboratorio.yaml,
+#  que ya incluye todo lo de aqui. Este archivo explica por partes, para
+#  la clase, la seccion "PREGUNTAR Y VER" de aquella. Si cambias algo,
+#  cambialo primero en laboratorio.yaml.
+#
 #  Dos cosas, y responden preguntas distintas:
 #
 #  1. Una Lambda que hace de API. Le preguntas por HTTPS y te contesta
@@ -20,7 +25,7 @@
 #    aws cloudformation deploy --template-file infra/clase7.yaml \
 #      --stack-name clase7 --capabilities CAPABILITY_NAMED_IAM \
 #      --region us-east-2 --profile curso \
-#      --parameter-overrides NombreObjeto=demo-clase3
+#      --parameter-overrides NombreObjeto=tu-equipo
 #
 #  Borrar:
 #    aws cloudformation delete-stack --stack-name clase7 --profile curso
@@ -36,7 +41,7 @@ Parameters:
 
   NombreObjeto:
     Type: String
-    Default: demo-clase3
+    Default: mi-dispositivo
     AllowedPattern: "[a-z0-9-]+"
     Description: El mismo que usaste en la clase 6.
 

@@ -1,0 +1,43 @@
+AWSTemplateFormatVersion: "2010-09-09"
+
+Description: >-
+  Solo el tema de alarmas de la clase 5, con el nombre que dice la
+  plantilla del curso. Existe porque el tema que habia en la cuenta se
+  creo a mano, antes de la plantilla, y se llamaba de otra forma.
+  Los mismos dos recursos estan en infra/laboratorio.yaml; esto es un
+  recorte para poder crearlos sin tocar lo que ya existe.
+
+Parameters:
+
+  NombreObjeto:
+    Type: String
+    Default: mi-dispositivo
+    AllowedPattern: "[a-z0-9-]+"
+    Description: El mismo de las clases anteriores.
+
+  Correo:
+    Type: String
+    Description: >-
+      Tu correo. Vas a recibir un mensaje de confirmacion que TIENES que
+      abrir: hasta entonces no llega ninguna alarma.
+
+Resources:
+
+  TemaAlarmas:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub "${NombreObjeto}-alarmas"
+      DisplayName: Tanque FabLab
+
+  SuscripcionCorreo:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref TemaAlarmas
+      Protocol: email
+      Endpoint: !Ref Correo
+
+Outputs:
+
+  Tema:
+    Description: El ARN. Es lo que tiene que ver la Lambda de alarmas.
+    Value: !Ref TemaAlarmas

@@ -2,6 +2,15 @@
 <title>La anatomía de una plantilla</title>
 <desc>Una plantilla de CloudFormation se divide en tres secciones. Parameters dice qué cambia de una persona a otra. Resources dice qué se crea, con un bloque por recurso. Outputs dice qué devuelve al terminar. Cada recurso tiene siempre la misma forma: un nombre que eliges tú, un tipo, y sus propiedades.</desc>
 
+<!-- Colores: las cajas que son un servicio de AWS llevan el color
+     oficial de su CATEGORIA (AWS Architecture Icons). El resto -
+     titulo, flechas, texto, y lo que es tuyo - sigue con la paleta del
+     curso. Verde #7AA116 IoT y Storage · naranja #ED7100 Compute ·
+     magenta #C925D1 Database · rosa #E7157B App Integration y
+     Management · rojo #DD344C IAM · squid #232F3E lo generico. Para
+     texto pequeno va la variante oscura de al lado, porque el color
+     oficial sobre blanco se queda en 3:1. -->
+
 <defs>
 <marker id="pPl" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#B9C2CC"/></marker>
 </defs>
@@ -15,16 +24,16 @@
 <rect x="40" y="95" width="430" height="330" rx="14" fill="#F6F7F9" stroke="#B9C2CC" stroke-width="2"/>
 <text x="60" y="124" font-size="15" font-family="ui-monospace, Consolas, monospace" fill="#4A5663">clase6.yaml</text>
 
-<rect x="62" y="140" width="386" height="80" rx="10" fill="#FFFFFF" stroke="#0D6E6E" stroke-width="2.5"/>
-<text x="80" y="170" font-size="21" font-weight="700" font-family="ui-monospace, Consolas, monospace" fill="#0B5C5C">Parameters</text>
+<rect x="62" y="140" width="386" height="80" rx="10" fill="#FFFFFF" stroke="#E7157B" stroke-width="2.5"/>
+<text x="80" y="170" font-size="21" font-weight="700" font-family="ui-monospace, Consolas, monospace" fill="#B00E5E">Parameters</text>
 <text x="80" y="198" font-size="16" fill="#16202B">¿qué cambia de una persona a otra?</text>
 
-<rect x="62" y="232" width="386" height="80" rx="10" fill="#FFFFFF" stroke="#0D6E6E" stroke-width="2.5"/>
-<text x="80" y="262" font-size="21" font-weight="700" font-family="ui-monospace, Consolas, monospace" fill="#0B5C5C">Resources</text>
+<rect x="62" y="232" width="386" height="80" rx="10" fill="#FFFFFF" stroke="#E7157B" stroke-width="2.5"/>
+<text x="80" y="262" font-size="21" font-weight="700" font-family="ui-monospace, Consolas, monospace" fill="#B00E5E">Resources</text>
 <text x="80" y="290" font-size="16" fill="#16202B">¿qué se crea? — un bloque por recurso</text>
 
-<rect x="62" y="324" width="386" height="80" rx="10" fill="#FFFFFF" stroke="#0D6E6E" stroke-width="2.5"/>
-<text x="80" y="354" font-size="21" font-weight="700" font-family="ui-monospace, Consolas, monospace" fill="#0B5C5C">Outputs</text>
+<rect x="62" y="324" width="386" height="80" rx="10" fill="#FFFFFF" stroke="#E7157B" stroke-width="2.5"/>
+<text x="80" y="354" font-size="21" font-weight="700" font-family="ui-monospace, Consolas, monospace" fill="#B00E5E">Outputs</text>
 <text x="80" y="382" font-size="16" fill="#16202B">¿qué me devuelve al terminar?</text>
 
 <!-- el zoom de un recurso -->

@@ -2,23 +2,32 @@
 <title>La anatomía de una tabla</title>
 <desc>Una tabla de DynamoDB con cuatro columnas. Las dos primeras, dispositivo y momento, son las claves: se definen al crear la tabla y no se pueden cambiar. Las otras dos, nivel y temp, son libres y pueden variar de una fila a otra.</desc>
 
+<!-- Colores: las cajas que son un servicio de AWS llevan el color
+     oficial de su CATEGORIA (AWS Architecture Icons). El resto -
+     titulo, flechas, texto, y lo que es tuyo - sigue con la paleta del
+     curso. Verde #7AA116 IoT y Storage · naranja #ED7100 Compute ·
+     magenta #C925D1 Database · rosa #E7157B App Integration y
+     Management · rojo #DD344C IAM · squid #232F3E lo generico. Para
+     texto pequeno va la variante oscura de al lado, porque el color
+     oficial sobre blanco se queda en 3:1. -->
+
 <rect width="1000" height="500" fill="#FFFFFF"/>
 <text x="500" y="58" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Arial, sans-serif" font-size="40" font-weight="700" fill="#0D6E6E">La anatomía de una tabla</text>
 
 <g font-family="system-ui, -apple-system, Segoe UI, Arial, sans-serif" text-anchor="middle">
-<text x="285" y="106" font-size="19" font-weight="600" fill="#0B5C5C">LA CLAVE · se define al crear la tabla</text>
+<text x="285" y="106" font-size="19" font-weight="600" fill="#A81FAF">LA CLAVE · se define al crear la tabla</text>
 <text x="755" y="106" font-size="19" font-weight="600" fill="#4A5663">EL RESTO · libre en cada fila</text>
 </g>
 
 <!-- cabecera -->
 <g font-family="system-ui, -apple-system, Segoe UI, Arial, sans-serif" text-anchor="middle">
-<rect x="60" y="125" width="220" height="62" rx="10" fill="#E6F5F3" stroke="#0D6E6E" stroke-width="2.5"/>
-<text x="170" y="152" font-size="20" font-weight="700" fill="#0B5C5C">dispositivo</text>
-<text x="170" y="175" font-size="15" fill="#0B5C5C">clave de partición</text>
+<rect x="60" y="125" width="220" height="62" rx="10" fill="#FAEAFB" stroke="#C925D1" stroke-width="2.5"/>
+<text x="170" y="152" font-size="20" font-weight="700" fill="#A81FAF">dispositivo</text>
+<text x="170" y="175" font-size="15" fill="#A81FAF">clave de partición</text>
 
-<rect x="290" y="125" width="220" height="62" rx="10" fill="#E6F5F3" stroke="#0D6E6E" stroke-width="2.5"/>
-<text x="400" y="152" font-size="20" font-weight="700" fill="#0B5C5C">momento</text>
-<text x="400" y="175" font-size="15" fill="#0B5C5C">clave de ordenación</text>
+<rect x="290" y="125" width="220" height="62" rx="10" fill="#FAEAFB" stroke="#C925D1" stroke-width="2.5"/>
+<text x="400" y="152" font-size="20" font-weight="700" fill="#A81FAF">momento</text>
+<text x="400" y="175" font-size="15" fill="#A81FAF">clave de ordenación</text>
 
 <rect x="540" y="125" width="190" height="62" rx="10" fill="#F6F7F9" stroke="#D9DDE3" stroke-width="2"/>
 <text x="635" y="163" font-size="20" font-weight="700" fill="#4A5663">nivel</text>

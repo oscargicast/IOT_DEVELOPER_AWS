@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plataforma IoT · Clase 8</title>
+<link rel="stylesheet" href="css/estilo.css">
+</head>
+<body>
+
+<div id="app">
+
+  <header class="barra">
+    <div>
+      <h1>Tu sistema, entero</h1>
+      <p class="sub">
+        Las ocho clases en un dibujo. Pincha cualquier caja para ver qué es,
+        con qué YAML la creaste y cómo está ahora mismo en tu cuenta.
+      </p>
+    </div>
+    <div class="estado-barra">
+      <span class="pildora" :class="demo ? 'demo' : 'vivo'">
+        {{ demo ? 'modo demostración' : 'en vivo' }}
+      </span>
+      <span class="equipo">{{ equipo }}</span>
+      <div class="zoom" title="Útil en proyector">
+        <button @click="ajustar(-10)">−</button>
+        <output>{{ tamano }} %</output>
+        <button @click="ajustar(10)">+</button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="pestanas">
+    <button v-for="p in pestanas" :key="p.id"
+            :class="{ puesta: vista === p.id }" @click="vista = p.id">
+      {{ p.titulo }}
+    </button>
+  </nav>
+
+  <p v-if="demo" class="aviso-demo">
+    No pude leer tu cuenta, así que estoy inventando los datos para que la
+    herramienta siga sirviendo. <strong>Todo lo que ves de la arquitectura y del
+    YAML es real</strong>; lo que no es real son las lecturas.
+    <span class="motivo" v-if="motivo">{{ motivo }}</span>
+  </p>
+
+  <main>
+
+    <!-- ============================================== ARQUITECTURA -->
+    <section v-show="vista === 'arquitectura'">
+      <div class="herramientas">
+        <div class="modos">
+          <button v-for="m in modos" :key="m.id"
+                  :class="{ puesto: modo === m.id }"
+                  @click="modo = m.id; roto = null">{{ m.titulo }}</button>
+        </div>
+        <span class="pista-modo" v-if="modo === 'dependencias'">
+          Pincha una caja para quitarla y ver qué deja de funcionar.
+        </span>
+        <div class="ultimo" v-if="ultimaFila">
+          <span v-if="parado" class="parado">tu equipo no está publicando</span>
+          Último mensaje <strong>{{ antiguedad }}</strong>
+          · nivel <strong>{{ ultimaFila.nivel }}</strong>
+          <span v-if="ultimaFila.alarma" class="en-alarma">en alarma</span>
+        </div>
+        <div class="ultimo apagado" v-else>Esperando el primer mensaje…</div>
+      </div>
+
+      <div class="lienzo">
+        <svg :viewBox="'0 0 ' + lienzo.w + ' ' + lienzo.h"
+             :style="{ aspectRatio: lienzo.w + ' / ' + lienzo.h }">
+          <defs>
+            <!-- La punta va del mismo color que la línea (--flecha). Un
+                 marker no hereda el stroke del path que lo usa, así que
+                 el color hay que repetirlo aquí; si cambias uno, cambia
+                 el otro o la flecha acaba con la punta de otro tono. -->
+            <marker id="p" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto">
+              <path d="M0,0 L9,4.5 L0,9 z" fill="#7F8B99"/>
+            </marker>
+            <marker id="pv" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto">
+              <path d="M0,0 L9,4.5 L0,9 z" fill="#0D6E6E"/>
+            </marker>
+          </defs>
+
+          <!-- flechas -->
+          <g class="aristas">
+            <path v-for="(a, i) in aristasDibujo" :key="'a'+i"
+                  :d="a.d"
+                  :class="['arista', { viva: ramasVivas.includes(a.rama) && !roto,
+                                       muerta: aristaMuerta(a) }]"
+                  :marker-end="ramasVivas.includes(a.rama) && !roto ? 'url(#pv)' : 'url(#p)'"></path>
+            <!-- La etiqueta puede ocupar varias líneas (ver «partir»
+                 en diagrama.js). Se sube media altura de bloque para
+                 que el conjunto quede centrado en el punto medio de la
+                 flecha y no colgando por debajo. -->
+            <text v-for="(a, i) in aristasDibujo" :key="'t'+i"
+                  :x="a.m.x" :y="a.m.y - (a.lineas.length - 1) * 5.75"
+                  class="etiqueta-arista"
+                  :class="{ permiso: modo === 'permisos' }">
+              <tspan v-for="(l, j) in a.lineas" :key="j"
+                     :x="a.m.x" :dy="j === 0 ? 0 : 11.5">{{ l }}</tspan>
+            </text>
+          </g>
+
+          <!-- cajas -->
+          <g class="nodos">
+            <g v-for="n in nodos" :key="n.id" @click="clicNodo(n)"
+               :class="['nodo', n.familia, {
+                 elegido: detalle && detalle.id === n.id,
+                 quitado: roto === n.id,
+                 afectado: efectos[n.id] && !efectos[n.id].grave,
+                 caido: efectos[n.id] && efectos[n.id].grave,
+                 intacto: roto && roto !== n.id && !efectos[n.id] }]"
+               :style="{ '--c': n.cat.color }">
+              <rect :x="n.x" :y="n.y" :width="n.w" :height="n.h" rx="12"></rect>
+              <!-- La banda lleva el nombre de la categoría de AWS. Sin
+                   el rótulo, dos cajas del mismo verde parecen un
+                   error; con él se lee que son dos categorías. -->
+              <path :d="banda(n)" class="banda"></path>
+              <text :x="n.x + n.w/2" :y="n.y + 11" class="cat">{{ n.cat.nombre }}</text>
+              <text :x="n.x + n.w/2" :y="n.y + 36" class="t1">{{ n.titulo }}</text>
+              <text :x="n.x + n.w/2" :y="n.y + 54" class="t2">{{ n.servicio }}</text>
+              <text :x="n.x + n.w/2" :y="n.y + 68" class="t3">clase {{ n.clase }}</text>
+              <text v-if="roto === n.id" :x="n.x + n.w/2" :y="n.y - 8"
+                    class="marca">lo quitamos</text>
+              <text v-else-if="efectos[n.id]" :x="n.x + n.w/2" :y="n.y - 8"
+                    :class="['marca', efectos[n.id].grave ? 'grave' : 'medio']">
+                {{ efectos[n.id].grave ? 'deja de funcionar' : 'se queda sin datos' }}
+              </text>
+            </g>
+          </g>
+        </svg>
+      </div>
+
+      <!-- la leyenda: el color es la categoría, no el servicio -->
+      <div class="leyenda">
+        <span v-for="c in leyenda" :key="c.id" class="l-item">
+          <span class="l-color" :style="{ background: c.color }"></span>
+          {{ c.nombre }}
+        </span>
+        <span class="l-nota">
+          Los colores son los de AWS y pintan la <strong>categoría</strong>,
+          no el servicio: el naranja no es «Lambda», es «Compute», y una
+          EC2 sería igual de naranja. Donde AWS repite color entre dos
+          categorías —Storage con IoT, y Management con Integration— la
+          segunda va en un tono más oscuro para que no se confundan. Las
+          tres reglas sí comparten el verde de IoT Core, porque viven
+          dentro de él.
+        </span>
+      </div>
+
+      <!-- la lista de consecuencias -->
+      <div class="consecuencias" v-if="roto">
+        <h3>Si quitas <strong>{{ nodoPorId(roto).titulo }}</strong></h3>
+        <ul v-if="nodoPorId(roto).si_falta.length">
+          <li v-for="f in nodoPorId(roto).si_falta" :key="f.nodo"
+              :class="f.grave ? 'grave' : 'medio'">
+            <strong>{{ nodoPorId(f.nodo).titulo }}</strong> — {{ f.efecto }}
+          </li>
+        </ul>
+        <p v-else class="nota">
+          No se rompe nada más. Es el final de su rama: lo que se pierde es lo
+          que hacía él.
+        </p>
+        <button class="btn-plano" @click="roto = null">Volver a montarlo</button>
+      </div>
+
+      <p class="letra-pequena" v-if="modo === 'dependencias' && !roto">
+        Las dependencias son lo que más cuesta ver en un dibujo: una flecha
+        parece que existe porque sí. Fíjate en los casos raros — al quitar
+        DynamoDB, la regla de guardar <strong>no se cae entera</strong>, porque
+        su otra acción sigue escribiendo en S3.
+      </p>
+
+      <p class="letra-pequena" v-if="modo !== 'dependencias'">
+        Esto <strong>no espía el broker</strong>: mira lo que llegó a la tabla.
+        Cada fila es la prueba de que la cadena entera funcionó — publicó el
+        dispositivo, lo recibió IoT Core, encajó la regla y se escribió.
+        Si una rama no se enciende, es que su regla no la activó.
+      </p>
+    </section>
+
+    <!-- ================================================= SERVICIOS -->
+    <section v-show="vista === 'servicios'">
+      <div class="tarjetas-servicio">
+        <div v-for="n in nodos" :key="n.id" class="tarjeta-servicio"
+             @click="abrir(n)">
+          <div class="cabecera-servicio">
+            <span class="punto" :style="{ background: n.cat.color }"></span>
+            <div>
+              <div class="s-titulo">{{ n.titulo }}</div>
+              <div class="s-servicio">{{ n.servicio }}</div>
+              <div class="s-cat" :style="{ color: n.cat.color }">{{ n.cat.nombre }}</div>
+            </div>
+            <span class="s-clase">clase {{ n.clase }}</span>
+          </div>
+          <p class="s-que">{{ n.que_es }}</p>
+          <div class="s-estado" v-if="estado.nodos && estado.nodos[n.id]">
+            <span :class="estado.nodos[n.id].ok ? 'ok' : 'mal'">
+              {{ estado.nodos[n.id].ok ? '✓' : '✕' }}
+            </span>
+            {{ estado.nodos[n.id].detalle }}
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================== DATOS -->
+    <section v-show="vista === 'datos'">
+      <div class="herramientas">
+        <label class="interruptor">
+          <span>Qué preguntar</span>
+          <select v-model="consulta.accion" @change="pedirDatos">
+            <option value="ultimas">Las últimas lecturas</option>
+            <option value="resumen">Un resumen con umbral</option>
+          </select>
+        </label>
+        <label class="interruptor" v-if="consulta.accion === 'resumen'">
+          <span>Umbral</span>
+          <input type="number" v-model.number="consulta.umbral" @change="pedirDatos">
+        </label>
+        <label class="interruptor">
+          <span>Máximo de filas</span>
+          <input type="number" v-model.number="consulta.n" @change="pedirDatos">
+        </label>
+        <button class="btn" @click="pedirDatos" :disabled="pidiendo">
+          {{ pidiendo ? 'Preguntando…' : 'Preguntar' }}
+        </button>
+      </div>
+
+      <div class="tarjeta" v-if="resumen">
+        <h2>El resumen</h2>
+        <p class="pista">
+          Esto no está guardado en ninguna parte: se calcula con las filas
+          leídas y se pierde al cerrar. Es una conclusión, no un dato.
+        </p>
+        <div class="medidas" v-if="resumen.cuantas">
+          <div class="medida"><div class="medida-n">{{ resumen.maximo }}</div><div class="medida-t">máximo</div></div>
+          <div class="medida"><div class="medida-n">{{ resumen.minimo }}</div><div class="medida-t">mínimo</div></div>
+          <div class="medida"><div class="medida-n">{{ resumen.media }}</div><div class="medida-t">media</div></div>
+          <div class="medida" :class="{ alto: resumen.sobre_umbral > 0 }">
+            <div class="medida-n">{{ resumen.sobre_umbral }}</div>
+            <div class="medida-t">por encima de {{ resumen.umbral }}</div>
+          </div>
+        </div>
+        <p class="nota" v-else>No hubo ninguna lectura en esa ventana.</p>
+      </div>
+
+      <div class="tarjeta" v-if="grafico">
+        <h2>El nivel, en el tiempo</h2>
+        <svg class="grafico" :viewBox="'0 0 ' + grafico.ancho + ' ' + grafico.alto">
+          <line v-if="yUmbral" class="umbral" x1="0" :x2="grafico.ancho"
+                :y1="yUmbral" :y2="yUmbral"></line>
+          <polyline class="serie" :points="grafico.linea"></polyline>
+        </svg>
+        <div class="ejes">
+          <span>{{ hora(grafico.desde) }}</span>
+          <span class="suave">{{ grafico.min }} – {{ grafico.max }} %</span>
+          <span>{{ hora(grafico.hasta) }}</span>
+        </div>
+      </div>
+
+      <div class="tarjeta" v-if="filas.length">
+        <h2>Lo que llegó</h2>
+        <p class="pista">
+          Ninguna de estas columnas está declarada en la plantilla, salvo las
+          dos claves. Aparecieron porque el dispositivo las mandó.
+        </p>
+        <div class="desliza">
+          <table>
+            <thead><tr><th v-for="c in columnas" :key="c">{{ c }}</th></tr></thead>
+            <tbody>
+              <tr v-for="(f, i) in filas" :key="i">
+                <td v-for="c in columnas" :key="c">{{ f[c] }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <p class="letra-pequena" v-if="!filas.length && !pidiendo">
+        No hay filas. Arranca el dispositivo de la clase 4 y espera un minuto.
+      </p>
+    </section>
+
+    <!-- ==================================================== CUENTA -->
+    <section v-show="vista === 'cuenta'">
+      <div class="ficha-cuenta">
+        <dl>
+          <div><dt>Cuenta</dt><dd class="mono">{{ cuenta.cuenta || '—' }}</dd></div>
+          <div><dt>Región</dt><dd class="mono">{{ cuenta.region || '—' }}</dd></div>
+          <div><dt>Equipo</dt><dd class="mono">{{ cuenta.equipo || '—' }}</dd></div>
+          <div><dt>Perfil</dt><dd class="mono">{{ cuenta.perfil || '—' }}</dd></div>
+          <div class="ancha"><dt>Entro como</dt><dd class="mono">{{ cuenta.identidad || '—' }}</dd></div>
+          <div class="ancha"><dt>Tu topic</dt><dd class="mono">{{ cuenta.topic || '—' }}</dd></div>
+        </dl>
+        <p class="nota">
+          La plataforma entra con <strong>ese</strong> usuario y solo de
+          lectura. Si la región no es la que esperabas, mira ahí primero:
+          los recursos de una región no se ven desde otra, y ese es el
+          despiste número uno.
+        </p>
+      </div>
+
+      <h2 class="titulo-seccion">Las direcciones que conviene guardar</h2>
+      <p class="letra-pequena">
+        Son los datos que AWS te da una sola vez y que necesitas en la clase
+        siguiente. No están guardados en ningún sitio: se leen de tu cuenta
+        cada vez que abres esto, así que lo que ves es lo que hay ahora.
+        Cada ficha trae el comando que lo saca, porque esta herramienta no va
+        a estar el día que trabajes de verdad y lo que tiene que quedarse es
+        el comando.
+      </p>
+
+      <p class="letra-pequena" v-if="demo">
+        En modo demostración no hay cuenta que leer.
+      </p>
+
+      <div class="direcciones">
+        <article v-for="d in cuenta.direcciones" :key="d.titulo"
+                 class="direccion" :class="{ falta: !d.ok }">
+          <h3>{{ d.titulo }}</h3>
+
+          <div class="valor" v-if="d.ok">
+            <code>{{ d.valor }}</code>
+            <button @click="copiar(d.valor, d.titulo, $event)"
+                    :class="{ hecho: copiado && copiado.id === d.titulo }">
+              {{ textoCopiar(d.titulo) }}
+            </button>
+          </div>
+          <template v-else>
+            <p class="sin-valor">✕ {{ d.motivo }}</p>
+            <!-- Sin esto, la cruz roja tapa dos cosas distintas: que no
+                 hayas creado el recurso, o que lo crearas con otro
+                 nombre. El arreglo es el contrario en cada caso. -->
+            <div class="pero-hay" v-if="d.hay && d.hay.length">
+              <strong>Del mismo tipo sí tienes:</strong>
+              <code v-for="n in d.hay" :key="n">{{ n }}</code>
+              <p>
+                Míralos antes de crear nada. <strong>Si alguno es el
+                tuyo con otro nombre</strong>, no te falta crearlo: eso
+                es deriva, y se arregla renombrando o corrigiendo la
+                plantilla. Si ninguno lo es, entonces sí está sin crear.
+              </p>
+            </div>
+            <p class="pero-hay vacio" v-else>
+              Y no hay ninguno de este tipo en la cuenta, así que esto
+              está sin crear.
+            </p>
+          </template>
+
+          <p class="para">{{ d.para }}</p>
+
+          <div class="pie-direccion">
+            <code class="comando">{{ d.comando }}</code>
+            <a v-if="d.consola" :href="d.consola" target="_blank" rel="noopener">
+              abrir en la consola ↗
+            </a>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- El detalle va AQUÍ, debajo del contenido de la pestaña y no
+         en un cajón lateral. En el lateral no cabía: el bloque de YAML
+         de un recurso es ancho, y leerlo en una columna de 620 px con
+         barra horizontal es peor que no enseñarlo. -->
+  <aside class="detalle" v-if="detalle" ref="panelDetalle">
+    <div class="detalle-contenido">
+      <button class="cerrar" @click="detalle = null">✕</button>
+      <h2>
+        <span class="punto" :style="{ background: detalle.cat.color }"></span>
+        {{ detalle.titulo }}
+      </h2>
+      <p class="s-servicio">{{ detalle.servicio }} · clase {{ detalle.clase }}</p>
+      <p class="s-cat" :style="{ color: detalle.cat.color }">{{ detalle.cat.nombre }}</p>
+
+      <nav class="pestanas chicas">
+        <button v-for="t in ['Qué es', 'Cómo lo creamos', 'Cómo está ahora']"
+                :key="t" :class="{ puesta: pestanaDetalle === t }"
+                @click="pestanaDetalle = t">{{ t }}</button>
+      </nav>
+
+      <div v-if="pestanaDetalle === 'Qué es'">
+        <p class="parrafo">{{ detalle.que_es }}</p>
+        <h3>Cómo lo usamos nosotros</h3>
+        <p class="parrafo">{{ detalle.como_lo_usamos }}</p>
+        <h3>Lo que cuesta</h3>
+        <p class="parrafo coste">{{ detalle.coste }}</p>
+        <h3>Si esto falta</h3>
+        <ul class="lista-falta" v-if="detalle.si_falta && detalle.si_falta.length">
+          <li v-for="f in detalle.si_falta" :key="f.nodo"
+              :class="f.grave ? 'grave' : 'medio'">
+            <strong>{{ nodoPorId(f.nodo).titulo }}</strong> — {{ f.efecto }}
+          </li>
+        </ul>
+        <p class="parrafo" v-else>
+          No se rompe nada más: es el final de su rama.
+        </p>
+      </div>
+
+      <div v-if="pestanaDetalle === 'Cómo lo creamos'">
+        <p class="pista" v-if="yaml.length">
+          Esto no es un ejemplo: es el bloque de <code>infra/laboratorio.yaml</code>
+          que crea este recurso, con sus comentarios.
+        </p>
+        <p class="pista" v-else>
+          Esta caja no la crea ninguna plantilla: {{ detalle.familia === 'tuyo'
+          ? 'vive en tu laptop, no en AWS.' : 'aparece sola al usar el servicio.' }}
+        </p>
+
+        <!-- La anatomía va ANTES del YAML y no en el guion de clase:
+             el alumno abre esto cuando tiene la duda delante, no
+             cuando se lo contaron hace tres días. -->
+        <div class="anatomia" v-if="yaml.length">
+          <h3>Antes de leerlo: las tres partes</h3>
+          <pre class="esqueleto">Resources:
+  <b>NombreLogico</b>:                <i>&lt;- el nombre se lo pones tú</i>
+    <b>Type</b>: AWS::Servicio::Cosa  <i>&lt;- qué es. Esto lo fija AWS</i>
+    <b>Properties</b>:                <i>&lt;- cómo lo quieres</i>
+      Clave: valor</pre>
+
+          <ul class="partes">
+            <li>
+              <strong>El nombre lógico</strong> lo eliges tú y
+              <em>no es</em> el nombre que tendrá el recurso en AWS. Solo
+              existe dentro de la plantilla, para que un recurso pueda
+              nombrar a otro.
+            </li>
+            <li>
+              <strong><code>Type</code></strong> sale del catálogo de AWS.
+              No te lo inventas, y cada tipo admite unas
+              <code>Properties</code> y no otras.
+            </li>
+            <li>
+              <strong><code>Properties</code></strong> es la configuración.
+              Casi todas son opcionales y tienen un valor por defecto: ahí
+              se cuela la mitad de los sustos.
+            </li>
+          </ul>
+
+          <h3>Lo que empieza por <code>!</code></h3>
+          <p class="parrafo">
+            Son funciones que resuelve CloudFormation al desplegar, no texto:
+          </p>
+          <ul class="partes">
+            <li><code>!Ref Tabla</code> — el nombre del recurso que llamaste <code>Tabla</code>.</li>
+            <li><code>!GetAtt Tabla.Arn</code> — un atributo suyo, aquí su ARN.</li>
+            <li><code>!Sub "${NombreObjeto}-telemetria"</code> — rellena el hueco con el parámetro.</li>
+          </ul>
+          <p class="parrafo">
+            Por eso en la plantilla no hay ni un nombre escrito a mano:
+            todos salen de <code>NombreObjeto</code>, y cambiar ese
+            parámetro renombra el sistema entero. Y por eso tampoco
+            importa el orden de los recursos: con esos
+            <code>!Ref</code> CloudFormation deduce solo qué va antes.
+          </p>
+        </div>
+
+        <h3 v-if="yaml.length">
+          {{ yaml.length === 1 ? 'El bloque que lo crea'
+                               : 'Los ' + yaml.length + ' bloques que lo crean' }}
+        </h3>
+        <div v-for="b in yaml" :key="b.logico">
+          <div class="logico">
+            {{ b.logico }} <span class="etiqueta-logico">nombre lógico</span>
+          </div>
+          <pre class="yaml" v-html="pintar(b.yaml)"></pre>
+        </div>
+      </div>
+
+      <div v-if="pestanaDetalle === 'Cómo está ahora'">
+        <p class="pista">Leído de tu cuenta hace un momento, en solo lectura.</p>
+        <div class="estado-grande" v-if="estado.nodos && estado.nodos[detalle.id]">
+          <span :class="estado.nodos[detalle.id].ok ? 'ok' : 'mal'">
+            {{ estado.nodos[detalle.id].ok ? '✓' : '✕' }}
+          </span>
+          <span>{{ estado.nodos[detalle.id].detalle }}</span>
+        </div>
+        <p class="nota deriva"
+           v-if="estado.nodos && estado.nodos[detalle.id]
+                 && estado.nodos[detalle.id].porque === 'ausente'">
+          <strong>Esto es deriva.</strong> El nombre que busco sale de la
+          plantilla; si el recurso existe pero lo creaste <em>a mano</em> en la
+          consola con otro nombre, aquí sale una cruz aunque funcione. Es la
+          diferencia entre lo que tu arquitectura <em>dice</em> y lo que tu
+          cuenta <em>tiene</em>, y es justo el motivo por el que conviene que
+          todo salga de un archivo.
+        </p>
+        <p class="nota" v-else-if="demo">
+          En modo demostración no se consulta la cuenta.
+        </p>
+        <p class="nota" v-else>Este nodo no se puede comprobar: no es un recurso de AWS.</p>
+      </div>
+    </div>
+  </aside>
+  </main>
+
+</div>
+
+<script src="vendor/vue.global.prod.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
