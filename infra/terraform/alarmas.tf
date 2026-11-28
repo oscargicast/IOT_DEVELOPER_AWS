@@ -1,40 +1,38 @@
 # La cadena de alarmas de la clase 5: regla → republicar + Lambda → correo.
-# En la plantilla del profesor: ReglaAlarmas, RolReglaAlarmas, Funcion,
-# RolFuncion, PermisoDeInvocacion, TemaAlarmas y SuscripcionCorreo.
-# Todo ya existe en la cuenta: se importa (ver importar.tf).
+# Con los nombres que pone infra/laboratorio.yaml, que son los que busca la
+# plataforma de la clase 8. Cada recurso lleva el nombre lógico de la
+# plantilla: TemaAlarmas → aws_sns_topic.tema_alarmas, y así.
+#
+# La cadena que se montó a mano en la clase 5 (alarmas_a_otro_topic,
+# alarma_tanque_v2, alarmas-tanque) está en clase5_a_mano.tf, desactivada.
 
 # ------------------------------------------------------------------ la regla
 
-# Dos cambios frente a la clase 5:
+# ReglaAlarmas. Dos cambios frente a la plantilla:
 #   - topic(3) AS dispositivo: la función necesita saber de quién es la
 #     alarma para recordar a quién ya avisó.
-#   - startswith(topic(3), 'test'): solo los dispositivos test*. esp32_1 sigue
-#     publicando, pero ya no dispara esta regla.
-resource "aws_iot_topic_rule" "alarmas" {
-  name        = "alarmas_a_otro_topic"
+#   - startswith(topic(3), 'test'): solo los dispositivos test*.
+resource "aws_iot_topic_rule" "regla_alarmas" {
+  name        = "${replace(local.prefijo, "-", "_")}_alarmas"
   description = "Avisa cuando un equipo test* levanta la bandera de alarma."
   enabled     = true
   sql_version = "2016-03-23"
   sql         = "SELECT nivel, temp, topic(3) AS dispositivo FROM 'fablab/planta1/+/telemetria' WHERE alarma = true AND startswith(topic(3), 'test')"
 
   republish {
-    role_arn = aws_iam_role.regla_republicar.arn
+    role_arn = aws_iam_role.rol_regla_alarmas.arn
     topic    = "fablab/alarmas"
     qos      = 0
   }
 
   lambda {
-    function_arn = aws_lambda_function.alarma.arn
-  }
-
-  lifecycle {
-    prevent_destroy = true
+    function_arn = aws_lambda_function.funcion.arn
   }
 }
 
-resource "aws_iam_role" "regla_republicar" {
-  name = "rol-regla-iot"
-  path = "/service-role/" # cambiarlo obligaría a recrear el rol
+# RolReglaAlarmas: la regla solo puede republicar en fablab/alarmas.
+resource "aws_iam_role" "rol_regla_alarmas" {
+  name = "${local.prefijo}-rol-regla-alarmas"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -44,33 +42,20 @@ resource "aws_iam_role" "regla_republicar" {
       Action    = "sts:AssumeRole"
     }]
   })
-
-  lifecycle {
-    prevent_destroy = true
-  }
 }
 
-resource "aws_iam_policy" "regla_republicar" {
-  name = "aws-iot-rule-alarmas_a_otro_topic-action-1-role-rol-regla-iot"
-  path = "/service-role/"
+resource "aws_iam_role_policy" "regla_puede_republicar" {
+  name = "puede-republicar"
+  role = aws_iam_role.rol_regla_alarmas.name
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = {
+    Statement = [{
       Effect   = "Allow"
       Action   = "iot:Publish"
       Resource = "arn:aws:iot:${var.region}:${var.cuenta_aws}:topic/fablab/alarmas"
-    }
+    }]
   })
-
-  lifecycle {
-    prevent_destroy = true
-  }
-}
-
-resource "aws_iam_role_policy_attachment" "regla_republicar" {
-  role       = aws_iam_role.regla_republicar.name
-  policy_arn = aws_iam_policy.regla_republicar.arn
 }
 
 # ---------------------------------------------------------------- la función
@@ -82,10 +67,12 @@ data "archive_file" "alarma" {
   excludes    = ["test_lambda_function.py", "__pycache__"]
 }
 
-resource "aws_lambda_function" "alarma" {
-  function_name    = "alarma_tanque_v2"
-  role             = aws_iam_role.alarma.arn
-  runtime          = "python3.15"
+# Funcion. El código no es el de la plantilla (variable global, dos correos):
+# es el de la tarea, con el «ya avisé» en DynamoDB.
+resource "aws_lambda_function" "funcion" {
+  function_name    = "${local.prefijo}-alarma"
+  role             = aws_iam_role.rol_funcion.arn
+  runtime          = "python3.13"
   handler          = "lambda_function.lambda_handler"
   filename         = data.archive_file.alarma.output_path
   source_code_hash = data.archive_file.alarma.output_base64sha256
@@ -93,7 +80,7 @@ resource "aws_lambda_function" "alarma" {
 
   environment {
     variables = {
-      TEMA_SNS        = aws_sns_topic.alarmas.arn
+      TEMA_SNS        = aws_sns_topic.tema_alarmas.arn
       TABLA_AVISOS    = aws_dynamodb_table.avisos.name
       NIVEL_DE_ALARMA = tostring(var.nivel_de_alarma)
       ESPERA_MINUTOS  = tostring(var.espera_minutos)
@@ -102,20 +89,25 @@ resource "aws_lambda_function" "alarma" {
 
   logging_config {
     log_format = "Text"
-    log_group  = aws_cloudwatch_log_group.alarma.name
+    log_group  = aws_cloudwatch_log_group.funcion.name
   }
 
-  # El código nuevo necesita sus permisos desde la primera invocación.
-  depends_on = [aws_iam_role_policy.puede_avisar, aws_iam_role_policy.recuerda_avisos]
-
-  lifecycle {
-    prevent_destroy = true
-  }
+  # Necesita sus permisos desde la primera invocación.
+  depends_on = [
+    aws_iam_role_policy_attachment.funcion_logs,
+    aws_iam_role_policy.funcion_puede_avisar,
+    aws_iam_role_policy.funcion_recuerda_avisos,
+  ]
 }
 
-resource "aws_iam_role" "alarma" {
-  name = "alarma_tanque_v2-role-45mrnbhh"
-  path = "/service-role/"
+resource "aws_cloudwatch_log_group" "funcion" {
+  name              = "/aws/lambda/${local.prefijo}-alarma"
+  retention_in_days = 14
+}
+
+# RolFuncion
+resource "aws_iam_role" "rol_funcion" {
+  name = "${local.prefijo}-rol-funcion"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -125,63 +117,33 @@ resource "aws_iam_role" "alarma" {
       Action    = "sts:AssumeRole"
     }]
   })
-
-  lifecycle {
-    prevent_destroy = true
-  }
 }
 
-# La política que creó la consola: escribir SOLO en sus propios registros.
-resource "aws_iam_policy" "alarma_logs" {
-  name = "AWSLambdaBasicExecutionRole-7abdf30a-9195-45cf-9c5a-518b9d7febec"
-  path = "/service-role/"
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Effect   = "Allow"
-        Action   = "logs:CreateLogGroup"
-        Resource = "arn:aws:logs:${var.region}:${var.cuenta_aws}:*"
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
-        Resource = ["arn:aws:logs:${var.region}:${var.cuenta_aws}:log-group:/aws/lambda/alarma_tanque_v2:*"]
-      },
-    ]
-  })
-
-  lifecycle {
-    prevent_destroy = true
-  }
-}
-
-resource "aws_iam_role_policy_attachment" "alarma_logs" {
-  role       = aws_iam_role.alarma.name
-  policy_arn = aws_iam_policy.alarma_logs.arn
+resource "aws_iam_role_policy_attachment" "funcion_logs" {
+  role       = aws_iam_role.rol_funcion.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
 
 # Paso 10 de la clase 5: una acción, un recurso. Puede mandar correos a ESE
 # tema y a nada más.
-resource "aws_iam_role_policy" "puede_avisar" {
+resource "aws_iam_role_policy" "funcion_puede_avisar" {
   name = "puede-avisar"
-  role = aws_iam_role.alarma.name
+  role = aws_iam_role.rol_funcion.name
 
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
       Effect   = "Allow"
       Action   = "sns:Publish"
-      Resource = aws_sns_topic.alarmas.arn
+      Resource = aws_sns_topic.tema_alarmas.arn
     }]
   })
 }
 
 # La memoria del «ya avisé». Escribe el aviso y lo borra si el correo falla.
-resource "aws_iam_role_policy" "recuerda_avisos" {
+resource "aws_iam_role_policy" "funcion_recuerda_avisos" {
   name = "recuerda-avisos"
-  role = aws_iam_role.alarma.name
+  role = aws_iam_role.rol_funcion.name
 
   policy = jsonencode({
     Version = "2012-10-17"
@@ -208,48 +170,29 @@ resource "aws_dynamodb_table" "avisos" {
   }
 }
 
-resource "aws_cloudwatch_log_group" "alarma" {
-  name = "/aws/lambda/alarma_tanque_v2"
-
-  lifecycle {
-    prevent_destroy = true
-  }
-}
-
-# El permiso que deja a la regla invocar la función. Vive EN LA FUNCIÓN, no
-# en la regla (el error más difícil de ver de la clase 5). Cualquier cambio
-# aquí obliga a recrearlo; por eso no lleva el SourceAccount de la plantilla.
-resource "aws_lambda_permission" "regla_invoca_alarma" {
-  statement_id  = "alarmas_a_otro_topic"
-  action        = "lambda:InvokeFunction"
-  function_name = aws_lambda_function.alarma.function_name
-  principal     = "iot.amazonaws.com"
-  source_arn    = aws_iot_topic_rule.alarmas.arn
-
-  lifecycle {
-    prevent_destroy = true
-  }
+# PermisoDeInvocacion. Vive EN LA FUNCIÓN, no en la regla (el error más
+# difícil de ver de la clase 5).
+resource "aws_lambda_permission" "permiso_de_invocacion" {
+  statement_id   = "regla-${aws_iot_topic_rule.regla_alarmas.name}"
+  action         = "lambda:InvokeFunction"
+  function_name  = aws_lambda_function.funcion.function_name
+  principal      = "iot.amazonaws.com"
+  source_account = var.cuenta_aws
+  source_arn     = aws_iot_topic_rule.regla_alarmas.arn
 }
 
 # ------------------------------------------------------------------- correo
 
-resource "aws_sns_topic" "alarmas" {
-  name         = "alarmas-tanque"
+# TemaAlarmas
+resource "aws_sns_topic" "tema_alarmas" {
+  name         = "${local.prefijo}-alarmas"
   display_name = "Tanque FabLab" # el remitente de los correos (paso 7.5)
-
-  lifecycle {
-    prevent_destroy = true
-  }
 }
 
-# Si el correo no coincide con el suscrito, Terraform querría recrear la
-# suscripción y habría que volver a confirmarla.
-resource "aws_sns_topic_subscription" "correo" {
-  topic_arn = aws_sns_topic.alarmas.arn
+# SuscripcionCorreo. Llega un correo de confirmación que HAY que abrir: hasta
+# entonces SNS no entrega nada. Sin confirmar, AWS la borra a los 3 días.
+resource "aws_sns_topic_subscription" "suscripcion_correo" {
+  topic_arn = aws_sns_topic.tema_alarmas.arn
   protocol  = "email"
   endpoint  = var.correo_alarmas
-
-  lifecycle {
-    prevent_destroy = true
-  }
 }

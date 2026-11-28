@@ -8,7 +8,8 @@ anota y no lo recrea. Solo se crea lo que faltaba.
 | Plantilla | Aquí |
 |---|---|
 | `Objeto`, `PoliticaDispositivo` | `test_1`, `test_1-Policy` (importados) |
-| `ReglaAlarmas`, `Funcion`, `TemaAlarmas`… | `alarmas_a_otro_topic`, `alarma_tanque_v2`, `alarmas-tanque` (importados) |
+| `ReglaAlarmas`, `Funcion`, `TemaAlarmas`… | `test_1_alarmas`, `test-1-alarma`, `test-1-alarmas` (nuevos, 2026-11-28) |
+| — (clase 5, a mano) | `alarmas_a_otro_topic`, `alarma_tanque_v2`, `alarmas-tanque`: siguen en la cuenta, fuera de Terraform, con la regla **desactivada** |
 | `Tabla`, `Bucket`, `ReglaGuardar` | `test-1-telemetria`, `test-1-telemetria-<cuenta>`, `test_1_guardar` (nuevos) |
 | — (la tarea) | `test-1-avisos`: el «ya avisé» de la Lambda (nuevo) |
 | `Api`, `UrlApi`, `ReglaMetrica` (clase 7) | `test-1-api` con su URL, `test_1_metricas` (nuevos) |
@@ -66,6 +67,24 @@ terraform apply plan.out
 `plan_seguro.sh` compara el plan con la lista exacta de `pruebas/esperado.txt`
 y **rechaza cualquier borrado o reemplazo**. Si cambias algo a propósito,
 actualiza esa lista primero: es la prueba que falla antes del cambio.
+
+## Por qué hay dos cadenas de alarmas
+
+La plataforma de la clase 8 busca los nombres que pone la plantilla
+(`test-1-alarma`, `test-1-alarmas`, `test_1_alarmas`). Los de la clase 5 se
+crearon a mano con otros nombres, y en AWS ni una Lambda, ni un tema, ni una
+regla se pueden renombrar: hay que crear el nuevo y retirar el viejo.
+
+Terraform creó la cadena nueva, desactivó la regla vieja y luego la soltó
+(`removed` con `destroy = false`, en `clase5_a_mano.tf`): sigue en la cuenta,
+pero ya no la gestiona. Con las dos reglas encendidas llegarían dos correos por
+alarma, uno por cada tema. Para volver atrás:
+
+```bash
+aws iot enable-topic-rule --rule-name alarmas_a_otro_topic --profile oscar
+```
+
+y `enabled = false` en `aws_iot_topic_rule.regla_alarmas`.
 
 ## Lo que queda fuera, a propósito
 
