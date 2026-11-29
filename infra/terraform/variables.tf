@@ -16,8 +16,14 @@ variable "correo_alarmas" {
 
 variable "nivel_de_alarma" {
   type        = number
-  default     = 90
-  description = "A partir de qué nivel la función manda el aviso (NivelDeAlarma en la plantilla del profesor)."
+  default     = 80
+  description = "Nivel por encima del cual hay alarma. Lo usan la regla test_1_alarmas (WHERE) y la función (NivelDeAlarma en la plantilla del profesor)."
+}
+
+variable "temp_de_alarma" {
+  type        = number
+  default     = 30
+  description = "Temperatura por encima de la cual hay alarma. Lo usa la regla test_1_alarmas (WHERE)."
 }
 
 variable "espera_minutos" {

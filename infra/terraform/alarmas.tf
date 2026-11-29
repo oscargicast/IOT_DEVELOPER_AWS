@@ -8,16 +8,19 @@
 
 # ------------------------------------------------------------------ la regla
 
-# ReglaAlarmas. Dos cambios frente a la plantilla:
+# ReglaAlarmas. Tres cambios frente a la plantilla:
 #   - topic(3) AS dispositivo: la función necesita saber de quién es la
 #     alarma para recordar a quién ya avisó.
+#   - nivel y temp en lugar de la bandera alarma: la alarma la decide la
+#     nube, no el umbral que el dispositivo recibe por el shadow. El nivel es
+#     la misma variable que usa la función, para que no se contradigan.
 #   - startswith(topic(3), 'test'): solo los dispositivos test*.
 resource "aws_iot_topic_rule" "regla_alarmas" {
   name        = "${replace(local.prefijo, "-", "_")}_alarmas"
-  description = "Avisa cuando un equipo test* levanta la bandera de alarma."
+  description = "Avisa cuando un equipo test* pasa de nivel ${var.nivel_de_alarma} con más de ${var.temp_de_alarma} grados."
   enabled     = true
   sql_version = "2016-03-23"
-  sql         = "SELECT nivel, temp, topic(3) AS dispositivo FROM 'fablab/planta1/+/telemetria' WHERE alarma = true AND startswith(topic(3), 'test')"
+  sql         = "SELECT nivel, temp, topic(3) AS dispositivo FROM 'fablab/planta1/+/telemetria' WHERE nivel > ${var.nivel_de_alarma} AND temp > ${var.temp_de_alarma} AND startswith(topic(3), 'test')"
 
   republish {
     role_arn = aws_iam_role.rol_regla_alarmas.arn
