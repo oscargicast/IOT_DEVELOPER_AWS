@@ -11,9 +11,27 @@
 // API van al pasillo aunque sus cajas de destino estén a la derecha:
 // si fueran en codo como las demás, sus etiquetas caerían en el mismo
 // hueco que la de CloudWatch y se amontonarían las tres.
+//
+// La franja de la flota necesita tres formas más, porque ahí no todo va
+// de izquierda a derecha por la misma fila:
+//
+//   codo-abajo  sale por la derecha, avanza por encima de la fila de
+//               abajo y entra por ARRIBA del destino (portero → tabla)
+//   izquierda   recta hacia atrás por la misma fila, por un hueco que
+//               está libre (tabla → OTA → Jobs)
+//   subir       sale por arriba, cruza por el hueco entre dos filas y
+//               entra por DEBAJO del destino (plataforma → tabla)
 export function ruta(a, b, i = 0, pasillo = 1045, via = null) {
   const ax = a.x + a.w, ay = a.y + a.h / 2;
   const by = b.y + b.h / 2;
+  const acx = a.x + a.w / 2, bcx = b.x + b.w / 2;
+
+  if (via === "codo-abajo") return `M${ax} ${ay} H${bcx} V${b.y}`;
+  if (via === "izquierda") return `M${a.x} ${ay} H${b.x + b.w}`;
+  if (via === "subir") {
+    const carril = a.y - 12;
+    return `M${acx} ${a.y} V${carril} H${bcx} V${b.y + b.h}`;
+  }
 
   if (via !== "pasillo" && b.x >= ax) {
     if (Math.abs(ay - by) < 2) return `M${ax} ${ay} H${b.x}`;
@@ -31,6 +49,12 @@ export function ruta(a, b, i = 0, pasillo = 1045, via = null) {
 export function medio(a, b, pasillo = 1045, via = null) {
   const ax = a.x + a.w, ay = a.y + a.h / 2;
   const by = b.y + b.h / 2;
+  const acx = a.x + a.w / 2, bcx = b.x + b.w / 2;
+  // En las tres de la flota la etiqueta va sobre el tramo horizontal,
+  // que es el que cae en espacio libre.
+  if (via === "codo-abajo") return { x: (ax + bcx) / 2, y: ay - 7 };
+  if (via === "izquierda") return { x: (a.x + b.x + b.w) / 2, y: ay - 7 };
+  if (via === "subir") return { x: (acx + bcx) / 2, y: a.y - 12 - 7 };
   if (via !== "pasillo" && b.x >= ax) return { x: ax + (b.x - ax) / 2, y: (ay + by) / 2 - 7 };
   return { x: pasillo, y: (ay + by) / 2 };
 }
@@ -45,6 +69,10 @@ export function medio(a, b, pasillo = 1045, via = null) {
 // empieza en 1120. Son 145 px y la etiqueta se centra en 1045, así que
 // 110 deja unos 17 px de aire a cada lado.
 export function hueco(a, b, ancho = 1400, pasillo = 1045, via = null) {
+  const acx = a.x + a.w / 2, bcx = b.x + b.w / 2;
+  if (via === "codo-abajo") return Math.max(60, bcx - (a.x + a.w) - 12);
+  if (via === "izquierda") return Math.max(60, a.x - (b.x + b.w) - 12);
+  if (via === "subir") return Math.max(60, Math.abs(bcx - acx) - 12);
   if (via !== "pasillo" && b.x >= a.x + a.w) {
     return Math.max(60, b.x - (a.x + a.w) - 12);
   }

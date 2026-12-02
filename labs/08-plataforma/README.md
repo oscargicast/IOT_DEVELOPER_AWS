@@ -26,7 +26,12 @@ bucket     mi-dispositivo-telemetria-<tu número de cuenta>
 tema SNS   mi-dispositivo-alarmas
 lambdas    mi-dispositivo-alarma  ·  mi-dispositivo-api
 reglas     mi_dispositivo_guardar  ·  _alarmas  ·  _metricas
+flota      mi-dispositivo-flota-dispositivos  ·  -flota-firmware-<cuenta>  ·  …
 ```
+
+> Si desplegaste la flota aparte, con `infra/flota.yaml` en vez de
+> `laboratorio.yaml`, pon también `FLOTA_PREFIJO=flota` (o el prefijo que
+> usaras): sus recursos no llevan tu nombre de equipo delante.
 
 > **Este paso no es opcional.** Si el nombre no coincide con el que
 > desplegaste, la plataforma busca recursos que no existen y te sale todo con
@@ -48,12 +53,17 @@ Y abre <http://localhost:8083>.
 
 ---
 
-## Las cuatro vistas
+## Las cinco vistas
 
 ### Arquitectura
 
 El dibujo de todo lo que montaste, y **se enciende solo**. Cuando tu
 dispositivo publica, las flechas de esa rama parpadean durante un segundo.
+
+Debajo de una raya discontinua va **la flota** del laboratorio 09: la placa de
+fábrica, Fleet Provisioning, el portero, la tabla de placas, la Lambda de OTA,
+IoT Jobs y el bucket de firmware. Está aparte porque es otra cosa: no es el
+camino de un mensaje, sino cómo nacen y se actualizan las placas.
 
 Lo importante es **qué rama no se enciende**. Si el nivel va bajo, la rama de
 la alarma se queda apagada: ahí estás viendo un `WHERE` funcionar, no leyendo
@@ -149,6 +159,47 @@ Las últimas lecturas y un resumen con umbral, con su gráfico y su tabla.
 Fíjate en las columnas: **ninguna está declarada en la plantilla salvo las dos
 claves**. Aparecieron porque el dispositivo las mandó.
 
+### Flota
+
+La flota del laboratorio 09, operada desde aquí: placas que salen de fábrica
+con un certificado genérico, se identifican por su MAC para recibir el suyo, y
+se actualizan solas por OTA.
+
+**Registrar una placa.** Escribes su MAC (vale con dos puntos, con guiones o
+sin nada) y queda autorizada para pedir su certificado **una sola vez**.
+
+**Las placas**, una por fila, con dos estados que se actualizan solos cada
+cinco segundos:
+
+| Aprovisionamiento | Qué significa |
+|---|---|
+| Esperando a la placa | Registrada; todavía no se ha encendido |
+| Aprovisionada | Recibió su certificado |
+| Aprovisionada · intento rechazado | Alguien volvió a usar su MAC, y se le dijo que no |
+
+| OTA | Qué significa |
+|---|---|
+| Pedida | Subido el `.bin`; la Lambda aún no ha creado el trabajo |
+| En cola | El trabajo existe y la placa no lo ha recogido (¿está encendida?) |
+| En curso | La placa está descargando o instalando |
+| Actualizada a 1.2.0 | La placa confirmó **después de reiniciar** y su shadow dice esa versión |
+| Falló | Con el motivo que dio la placa: «sha256 no coincide», «HTTP 403»… |
+| Sin respuesta | Empezó y dejó de contestar diez minutos |
+
+**Actualizar el firmware.** En la fila de la placa eliges el `.bin`, escribes
+qué versión es y pulsas *Actualizar*. El `.bin` que hay que subir es el que
+sale al compilar: `.pio/build/<placa>/firmware.bin`. La plataforma **comprueba
+que sea una imagen de ESP32** antes de mandarlo (empieza por el byte `0xE9`),
+así que si te equivocas de archivo te lo dice ahí, no en la placa.
+
+**Intentaron entrar sin estar registradas.** Si una placa pide identidad con
+una MAC que no está en la tabla, sale aquí durante una hora, con un botón para
+registrarla. Es lo que necesitas cuando escribiste la MAC con un dígito mal.
+
+> Lo que hace esta pestaña es lo mismo que `fabrica.py` del laboratorio 09,
+> con botones. El simulador de placa sigue allí; el firmware del ESP32 está
+> en [`firmware/`](firmware/README.md), con su paso a paso.
+
 ### Cuenta
 
 Arriba, en qué cuenta y región estás, con qué usuario entra la plataforma y
@@ -201,16 +252,25 @@ funciona», abre esta vista y en cinco segundos ves en qué eslabón se rompió.
 
 ## Las credenciales
 
-La plataforma **lee tu cuenta**, a diferencia del constructor de la clase 6.
-Por eso conviene saber exactamente qué hace con tus claves:
+La plataforma **lee tu cuenta**, y desde la pestaña Flota **escribe** en
+ella. Por eso conviene saber exactamente qué hace con tus claves:
 
 - Monta `~/.aws` **en solo lectura** dentro del contenedor.
 - Usa el perfil `curso`.
 - **Las claves no bajan nunca al navegador.** La página le pregunta al
   servidor local, y el servidor habla con AWS. Es el mismo reparto que la
   Lambda de la clase 7, pero en tu laptop.
-- Solo hace llamadas de lectura: `describe`, `list`, `get`, `query`. No crea,
-  no modifica y no borra nada.
+- **Para leer** usa tus credenciales, y solo hace llamadas de lectura:
+  `describe`, `list`, `get`, `query`.
+- **Para escribir NO usa tus credenciales.** Asume el rol
+  `<prefijo>-rol-plataforma`, que solo puede hacer dos cosas: tocar filas de
+  la tabla de la flota y dejar archivos en `firmware/` del bucket de firmware.
+  No puede borrar, ni crear nada, ni tocar ningún otro recurso.
+
+Lo último es a propósito, y es la misma idea de mínimo privilegio de todo el
+curso. Escribir con tus credenciales de administrador sería darle a una página
+web tu cuenta entera; con el rol, si la página tuviera un fallo, lo peor que
+podría pasar es una fila de más en la tabla de la flota.
 
 En Mac o Linux, cambia `${USERPROFILE}` por `${HOME}` en el `docker-compose.yml`.
 
@@ -292,6 +352,8 @@ Eso no es un fallo de arranque. Es deriva, y está explicado arriba en
 |---|---|
 | `arquitectura.py` | **El modelo**: qué cajas hay, cómo se unen, qué significa cada una y de qué recursos de la plantilla sale. Si quieres cambiar el dibujo, se cambia aquí |
 | `servidor.py` | Sirve la página, lee la cuenta y empuja los eventos por SSE |
+| `flota.py` | La pestaña Flota: lo único que escribe, y con el rol estrecho |
+| `firmware/` | **El firmware de las placas**: aprovisionarse por MAC y actualizarse por OTA. Arduino sobre PlatformIO, para ESP32, ESP32-S2 y XIAO C6. [Su README](firmware/README.md) lleva el paso a paso |
 | `web/js/diagrama.js` | La geometría de las flechas |
 | `web/js/app.js` | El pegamento |
 

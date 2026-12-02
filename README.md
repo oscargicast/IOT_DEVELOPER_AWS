@@ -146,7 +146,8 @@ El contenido se irá publicando por sesión a medida que avanza el curso.
 │   ├── laboratorio.yaml        Todo el laboratorio: la plantilla de producción
 │   ├── clase5-alarmas.yaml     Solo el tema de SNS (parte de laboratorio.yaml)
 │   ├── clase6.yaml             Documenta el almacenamiento (parte de laboratorio.yaml)
-│   └── clase7.yaml             Documenta la API y la métrica (parte de laboratorio.yaml)
+│   ├── clase7.yaml             Documenta la API y la métrica (parte de laboratorio.yaml)
+│   └── flota.yaml              Aprovisionamiento por MAC y OTA (laboratorio 09)
 └── labs/
     ├── 02-protocolos/           HTTP y MQTT, con broker real
     ├── 03-iot-core/             Tu primer dispositivo en AWS
@@ -154,7 +155,8 @@ El contenido se irá publicando por sesión a medida que avanza el curso.
     ├── 05-rules-engine/         Reglas, Lambda y alertas por correo
     ├── 06-almacenamiento/       DynamoDB, S3 y CloudFormation
     ├── 07-analitica/            La API con Function URL, y un panel
-    └── 08-plataforma/           Tu sistema entero en una pantalla
+    ├── 08-plataforma/           Tu sistema entero en una pantalla
+    └── 09-flota-y-ota/          Fabricar en serie: identidad por MAC y OTA
 ```
 
 ### Diapositivas
@@ -176,6 +178,7 @@ El contenido se irá publicando por sesión a medida que avanza el curso.
 | [06 · Almacenamiento](labs/06-almacenamiento/) | Que los datos queden guardados, en DynamoDB y en S3 — y montado **sin un solo clic**, con una plantilla de CloudFormation que se lee, se cambia y se borra entera |
 | [07 · Preguntar y ver](labs/07-analitica/) | Lo que va **delante** de los datos: una Lambda con su propia dirección HTTPS que recibe preguntas y contesta, un panel que la usa, y la métrica de CloudWatch que no hubo que programar |
 | [08 · Tu sistema, entero](labs/08-plataforma/) | Las ocho clases en una pantalla: qué autoriza cada flecha, qué línea de YAML creó cada caja, qué se rompe si quitas una, y **qué hay de verdad en tu cuenta ahora mismo** |
+| [09 · Una flota de verdad](labs/09-flota-y-ota/) | El cierre: todas las placas salen de fábrica con el mismo certificado, se identifican por su MAC para recibir el suyo, y se actualizan **solas por OTA** cuando cambias un campo de una tabla |
 
 Cada laboratorio tiene su propio `README.md` con el paso a paso. Los que
 tocan tu cuenta de AWS —**03, 04 y 06**— traen además un `comprobar.py` que

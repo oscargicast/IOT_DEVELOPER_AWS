@@ -1,0 +1,12 @@
+Aquí caen los certificados del laboratorio 09. Nada de esta carpeta se
+sube al repositorio, salvo este archivo.
+
+  generico.cert.pem / generico.private.key
+      El certificado de fábrica: el MISMO en todas las placas. Lo crea
+      "fabrica.py generico". Su política solo deja pedir identidad.
+
+  placas/<mac>/
+      La "memoria flash" de cada placa simulada: su certificado propio,
+      su llave (generada por ella misma), y la versión de firmware que
+      lleva. Borra la carpeta de una placa para que vuelva a salir "de
+      fábrica" (y rehabilítala con "fabrica.py rehabilitar <mac>").

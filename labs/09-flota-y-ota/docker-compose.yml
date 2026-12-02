@@ -1,0 +1,45 @@
+name: lab-flota
+
+# Dos papeles, y no se mezclan:
+#
+#   fabrica      Tú, como fabricante. Tiene claves de AWS (IAM): crea el
+#                certificado genérico, da de alta MAC, sube firmware.
+#
+#   dispositivo  La placa. NO tiene claves de AWS: solo certificados.
+#                Arranca con el genérico, pide el suyo, y con el suyo
+#                trabaja y recibe las OTA.
+#
+#   docker compose run --rm fabrica python fabrica.py generico
+#   docker compose run --rm fabrica python fabrica.py alta a4:cf:12:b3:c4:d5
+#   docker compose run --rm dispositivo
+
+services:
+  fabrica:
+    build: .
+    env_file: .env
+    environment:
+      AWS_PROFILE: ${PERFIL_AWS:-}
+    volumes:
+      # Las credenciales del fabricante, en solo lectura.
+      # En Mac o Linux cambia ${USERPROFILE} por ${HOME}.
+      - ${USERPROFILE}/.aws:/root/.aws:ro
+      # Aquí deja el certificado genérico que luego "graba" en las placas.
+      - ./certificados:/certificados
+      # Para meterlo en el secretos.h del ESP32 (generar_secretos.py). El
+      # firmware es de la clase 8: es lo que gestiona la plataforma.
+      - ../03-iot-core/AmazonRootCA1.pem:/raiz/AmazonRootCA1.pem:ro
+      - ../08-plataforma/firmware:/firmware
+      - ./:/srv
+
+  dispositivo:
+    build: .
+    env_file: .env
+    command: python dispositivo.py
+    volumes:
+      # Fíjate en lo que NO está aquí: ~/.aws. La placa no sabe nada de
+      # IAM. Ve la carpeta de certificados porque ahí está el genérico
+      # que "le grabó la fábrica", y ahí guarda el suyo propio: es su
+      # memoria flash.
+      - ./certificados:/certificados
+      - ../03-iot-core/AmazonRootCA1.pem:/raiz/AmazonRootCA1.pem:ro
+      - ./:/srv

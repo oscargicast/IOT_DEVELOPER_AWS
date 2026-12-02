@@ -1,0 +1,9 @@
+# La placa simulada habla MQTT, igual que en los laboratorios 03 y 04.
+paho-mqtt==2.1.0
+
+# La fabrica habla con la API de AWS.
+boto3>=1.34,<2
+
+# Lo unico nuevo: la placa genera su propia llave privada y su CSR. La
+# llave no sale nunca de la placa; AWS solo firma.
+cryptography>=43,<46

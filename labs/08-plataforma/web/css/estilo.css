@@ -167,6 +167,14 @@ main { padding: 18px 22px 60px; }
 }
 .etiqueta-arista.permiso { fill: var(--acento); font-size: 10px; }
 
+/* La raya que separa la flota del resto. Discontinua y del color de las
+   flechas: es una frontera de lectura, no una pieza del sistema. */
+.franja line { stroke: var(--flecha); stroke-width: 1; stroke-dasharray: 6 5; }
+.franja text {
+  font-size: 11px; font-weight: 700; fill: var(--suave);
+  text-transform: uppercase; letter-spacing: .8px;
+}
+
 .letra-pequena { font-size: 13.5px; color: var(--suave); margin-top: 12px; max-width: 900px; }
 
 /* ------------------------------------------------- qué se rompe */
@@ -311,6 +319,68 @@ main { padding: 18px 22px 60px; }
   background: var(--aviso-claro); border-left: 4px solid var(--aviso);
   border-radius: 9px; padding: 11px 14px; margin-top: 12px; color: var(--texto);
 }
+
+/* ------------------------------------------------------------ flota */
+.flota-arriba {
+  display: grid; gap: 14px; margin-bottom: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+}
+.flota-arriba .tarjeta { margin: 0; }
+.fila-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.fila-form input {
+  font: inherit; font-size: 14px; padding: 7px 10px; color: var(--texto);
+  background: var(--papel); border: 1px solid var(--borde); border-radius: 8px;
+}
+.fila-form input:focus { outline: 2px solid var(--mqtt); outline-offset: -1px; }
+.fila-form input[type="file"] { padding: 4px; font-size: 13px; max-width: 300px; }
+.campo-mac { font-family: var(--mono); width: 200px; }
+.campo-version { font-family: var(--mono); width: 90px; }
+.aviso-form { margin: 8px 0 0; font-size: 13.5px; white-space: normal; }
+.aviso-form.ok { color: var(--ok); }
+.aviso-form.mal { color: var(--grave); font-weight: 600; }
+
+.como-genericos { margin-top: 14px; font-size: 13.5px; }
+.como-genericos summary { cursor: pointer; color: var(--mqtt); font-weight: 600; }
+.como-genericos p { margin: 8px 0 0; }
+.como-genericos pre {
+  margin: 8px 0 0; padding: 9px 12px; font-family: var(--mono); font-size: 12.5px;
+  background: var(--lienzo-fondo); border: 1px solid var(--borde); border-radius: 8px;
+  overflow-x: auto;
+}
+.como-genericos code { font-size: 12.5px; margin-right: 8px; }
+.estado-generico.bien { color: var(--ok); font-weight: 600; }
+.estado-generico.mal { color: var(--grave); font-weight: 600; }
+
+.desconocidas ul { margin: 6px 0 0; padding: 0; list-style: none; }
+.desconocidas li {
+  display: flex; align-items: center; gap: 12px; padding: 6px 0;
+  border-top: 1px solid var(--borde);
+}
+.desconocidas li:first-child { border-top: none; }
+
+/* La tabla tiene seis columnas y una lleva un selector de archivo: en
+   una pantalla estrecha se desplaza ELLA, no la página entera. */
+.tabla-ancha { overflow-x: auto; }
+.tabla-flota td { vertical-align: top; padding-top: 10px; padding-bottom: 10px; }
+.tabla-flota .sub {
+  font-family: system-ui, sans-serif; font-size: 12.5px; color: var(--suave);
+  white-space: normal; max-width: 240px; margin-top: 3px;
+}
+.celda-ota { white-space: normal; }
+.celda-ota .fila-form { margin-top: 0; }
+
+/* El estado en una píldora, con el mismo código de color de toda la
+   plataforma: verde bien, ámbar esperando, rojo mal. */
+.insignia {
+  display: inline-block; font-family: system-ui, sans-serif; font-size: 12.5px;
+  font-weight: 700; border-radius: 999px; padding: 2px 10px; border: 1px solid;
+}
+.insignia.bien   { color: var(--ok);     border-color: var(--ok);     background: #ecf7ef; }
+.insignia.espera { color: var(--aviso);  border-color: var(--aviso);  background: var(--aviso-claro); }
+.insignia.curso  { color: var(--mqtt);   border-color: var(--mqtt);   background: var(--mqtt-claro); }
+.insignia.alerta { color: var(--aviso);  border-color: var(--aviso);  background: var(--aviso-claro); }
+.insignia.mal    { color: var(--grave);  border-color: var(--grave);  background: var(--acento-claro); }
+.insignia.nada   { color: var(--suave);  border-color: var(--borde);  background: transparent; }
 
 /* ----------------------------------------------------------- cuenta */
 .ficha-cuenta {

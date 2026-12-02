@@ -14,8 +14,22 @@ createApp({
         { id: "arquitectura", titulo: "Arquitectura" },
         { id: "servicios", titulo: "Servicios" },
         { id: "datos", titulo: "Datos" },
+        { id: "flota", titulo: "Flota" },
         { id: "cuenta", titulo: "Cuenta" },
       ],
+
+      // La flota. Las tres tablas de abajo van por MAC: cada fila tiene
+      // su archivo elegido, su versión escrita, su mensaje y si está
+      // subiendo. Así dos placas pueden actualizarse a la vez.
+      // «cargando» hasta la primera respuesta. Sin él, mientras llega
+      // (son varias llamadas a AWS por placa) la pestaña dice «ninguna
+      // placa registrada», y eso se cree.
+      flota: { cargando: true, placas: [], desconocidas: [] },
+      altaMac: "",
+      altaNota: "",
+      versiones: {},
+      mensajes: {},
+      ocupado: {},
 
       cuenta: { direcciones: [] },
       // Qué ficha acaba de copiarse, para cambiarle el botón un
@@ -160,6 +174,15 @@ createApp({
     setInterval(() => this.pedirEstado(), 30000);
     this.pedirDatos();
     this.pedirCuenta();
+    // La flota solo se pregunta con su pestaña abierta: son varias
+    // llamadas a AWS por placa, y nadie las mira desde otra pestaña.
+    setInterval(() => { if (this.vista === "flota") this.pedirFlota(); }, 5000);
+  },
+
+  watch: {
+    vista(v) {
+      if (v === "flota") this.pedirFlota(true);
+    },
   },
 
   methods: {
@@ -193,6 +216,158 @@ createApp({
       try {
         this.estado = await (await fetch("/api/estado")).json();
       } catch (e) { /* la vista aguanta sin estado */ }
+    },
+
+    // -----------------------------------------------------------------
+    //  La flota
+    // -----------------------------------------------------------------
+    // Cada petición lleva su número y solo se pinta la última. Sin esto,
+    // una lectura periódica que salió ANTES de registrar una placa llega
+    // DESPUÉS y la tabla vuelve a enseñar lo de antes durante cinco
+    // segundos, justo cuando estás mirando a ver si salió.
+    //
+    // Y la lectura periódica no sale si hay otra en vuelo: si AWS tarda
+    // más que el intervalo, cada una anularía a la anterior antes de
+    // llegar y la tabla no se pintaría nunca. Las que vienen de un
+    // botón (forzar) sí salen siempre, y ganan por ser las últimas.
+    async pedirFlota(forzar = false) {
+      if (this._flotaEnVuelo && !forzar) return;
+      const n = (this._turnoFlota = (this._turnoFlota || 0) + 1);
+      this._flotaEnVuelo = true;
+      try {
+        const d = await (await fetch("/api/flota")).json();
+        if (n === this._turnoFlota) this.flota = d;
+      } catch (e) {
+        /* la pestaña se queda como estaba */
+      } finally {
+        if (n === this._turnoFlota) this._flotaEnVuelo = false;
+      }
+    },
+
+    formatoMac(m) {
+      return String(m || "").toUpperCase().match(/.{1,2}/g)?.join(":") || "";
+    },
+
+    hace(iso) {
+      if (!iso) return "—";
+      const s = Math.max(0, Math.round((this.ahora - Date.parse(iso)) / 1000));
+      if (s < 60) return `hace ${s} s`;
+      if (s < 3600) return `hace ${Math.round(s / 60)} min`;
+      if (s < 86400) return `hace ${Math.round(s / 3600)} h`;
+      return `hace ${Math.round(s / 86400)} d`;
+    },
+
+    // El aprovisionamiento, en palabras. Sale de la fila de la tabla,
+    // que escriben esta página (el alta) y el portero (el resto).
+    estadoAprov(p) {
+      if (p.estado !== "aprovisionado") {
+        return { clase: "espera", texto: "Esperando a la placa",
+                 detalle: `registrada ${this.hace(p.dado_de_alta)}` };
+      }
+      // Rechazos posteriores a aprovisionarse: alguien volvió a usar la
+      // MAC. Puede ser la propia placa tras borrarle la memoria… o no.
+      if (p.ultimo_rechazo && Date.parse(p.ultimo_rechazo) > Date.parse(p.aprovisionado_en)) {
+        const n = p.rechazos || 1;
+        return { clase: "alerta", texto: "Aprovisionada · intento rechazado",
+                 detalle: `alguien volvió a usar esta MAC ${this.hace(p.ultimo_rechazo)}` +
+                          (n > 1 ? ` (${n} veces)` : "") };
+      }
+      return { clase: "bien", texto: "Aprovisionada", detalle: this.hace(p.aprovisionado_en) };
+    },
+
+    // La OTA, en palabras. Junta tres fuentes: lo que se pidió (la
+    // tabla), el trabajo (IoT Jobs) y lo que la placa dice que lleva
+    // (su shadow). Solo cuando las tres cuadran está actualizada.
+    estadoOta(p) {
+      const quiere = p.firmware_deseado;
+      if (!quiere) return { clase: "nada", texto: "—", detalle: "" };
+      const t = p.ota;
+      const motivo = (d) => d && (d.motivo || d.detalle || d.paso || d.resultado) || "";
+      // Un trabajo de otra versión, o anterior a la última petición, no
+      // es el de ahora: todavía no se ha creado el nuevo.
+      if (!t || t.version !== quiere ||
+          (p.ota_pedida_en && Date.parse(t.en_cola) < Date.parse(p.ota_pedida_en) - 2000)) {
+        return { clase: "espera", texto: `Pedida ${quiere}`,
+                 detalle: "esperando a que la Lambda cree el trabajo" };
+      }
+      switch (t.estado) {
+        case "QUEUED":
+          return { clase: "espera", texto: "En cola",
+                   detalle: "la placa aún no lo ha recogido (¿está encendida?)" };
+        case "IN_PROGRESS":
+          return { clase: "curso", texto: "En curso", detalle: motivo(t.detalles) || "descargando" };
+        case "SUCCEEDED":
+          return p.lleva === quiere
+            ? { clase: "bien", texto: `Actualizada a ${quiere}`, detalle: this.hace(t.actualizado) }
+            : { clase: "bien", texto: "Hecha", detalle: `la placa confirmó; su shadow aún dice ${p.lleva || "—"}` };
+        case "FAILED":
+          return { clase: "mal", texto: "Falló", detalle: motivo(t.detalles) || "sin motivo" };
+        case "TIMED_OUT":
+          return { clase: "mal", texto: "Sin respuesta",
+                   detalle: "empezó y dejó de contestar 10 minutos" };
+        default:
+          return { clase: "mal", texto: t.estado, detalle: motivo(t.detalles) };
+      }
+    },
+
+    async registrar(mac) {
+      this.ocupado = { ...this.ocupado, alta: true };
+      this.mensajes = { ...this.mensajes, alta: null };
+      try {
+        const r = await fetch("/api/flota/alta", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mac, nota: mac === this.altaMac ? this.altaNota : "" }),
+        });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error);
+        this.mensajes = { ...this.mensajes, alta: { ok: true,
+          texto: `${this.formatoMac(d.mac)} registrada. Ya puede aprovisionarse, una sola vez.` } };
+        if (mac === this.altaMac) { this.altaMac = ""; this.altaNota = ""; }
+        this.pedirFlota(true);
+      } catch (e) {
+        this.mensajes = { ...this.mensajes, alta: { ok: false, texto: e.message } };
+      } finally {
+        this.ocupado = { ...this.ocupado, alta: false };
+      }
+    },
+
+    // El archivo NO va en data(): un File no se puede volver reactivo,
+    // ni hace falta. Se guarda aparte, por MAC.
+    elegir(mac, ev) {
+      this._archivos = this._archivos || {};
+      this._archivos[mac] = ev.target.files[0] || null;
+      this.mensajes = { ...this.mensajes, [mac]: null };
+    },
+
+    async actualizar(p) {
+      const archivo = (this._archivos || {})[p.mac];
+      const version = (this.versiones[p.mac] || "").trim();
+      const decir = (ok, texto) => { this.mensajes = { ...this.mensajes, [p.mac]: { ok, texto } }; };
+      if (!archivo) return decir(false, "Elige primero el .bin.");
+      if (!version) return decir(false, "Escribe qué versión es, por ejemplo 1.1.0.");
+
+      this.ocupado = { ...this.ocupado, [p.mac]: true };
+      decir(true, `Subiendo ${archivo.name}…`);
+      try {
+        // El .bin va tal cual en el cuerpo; la MAC y la versión, en la
+        // dirección. El servidor comprueba que sea una imagen de ESP32
+        // antes de subirlo.
+        const r = await fetch(`/api/flota/ota?mac=${encodeURIComponent(p.mac)}` +
+                              `&version=${encodeURIComponent(version)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/octet-stream" },
+          body: await archivo.arrayBuffer(),
+        });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error);
+        decir(true, `Subido (${Math.round(d.bytes / 1024)} KB). Ahora mira la columna OTA.`);
+        this.pedirFlota(true);
+      } catch (e) {
+        decir(false, e.message);
+      } finally {
+        this.ocupado = { ...this.ocupado, [p.mac]: false };
+      }
     },
 
     async pedirCuenta() {

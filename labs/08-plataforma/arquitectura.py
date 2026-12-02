@@ -323,6 +323,201 @@ NODOS = [
         "coste": "Gratis.",
         "recursos": [],
     },
+
+    # =================================================================
+    #  LA FLOTA (laboratorio 09)
+    # =================================================================
+    #  Una franja aparte, debajo de lo anterior, en tres filas:
+    #
+    #    y=600  aprovisionar   placa de fábrica → Fleet Provisioning → portero
+    #    y=720  trabajar y OTA placa de la flota → Jobs ← OTA ← tabla
+    #    y=840  operar         esta plataforma → S3 de firmware
+    #
+    #  Las columnas son las mismas de arriba (24, 256, 520, 795) para que
+    #  los huecos entre ellas, que es donde van las etiquetas, también lo
+    #  sean. La columna 520 de la última fila se deja vacía a propósito:
+    #  por ahí pasa la flecha de la plataforma a la tabla.
+    # =================================================================
+    {
+        "id": "placa_fabrica",
+        "titulo": "Placa de fábrica",
+        "servicio": "ESP32 · cert genérico",
+        "clase": 9,
+        "x": 24, "y": 600, "w": 158, "h": 74,
+        "familia": "tuyo",
+        "categoria": "tuyo",
+        "que_es": (
+            "Un ESP32 recién salido de la fábrica. Lleva el MISMO certificado "
+            "que todas las demás, y ese certificado solo sirve para una cosa: "
+            "pedir identidad."
+        ),
+        "como_lo_usamos": (
+            "Genera su propia llave privada, pide que se la firmen (CSR) y pide "
+            "que la registren dando su MAC. La llave no sale nunca de la placa: "
+            "a AWS solo le llega la parte pública."
+        ),
+        "coste": "Gratis: es tu placa.",
+        "recursos": ["PoliticaGenerica"],
+    },
+    {
+        "id": "fleet_prov",
+        "titulo": "Fleet Provisioning",
+        "servicio": "Plantilla de IoT Core",
+        "clase": 9,
+        "x": 256, "y": 600, "w": 168, "h": 74,
+        "familia": "regla",
+        "categoria": "iot",
+        "que_es": (
+            "La puerta de entrada de la flota: una plantilla que dice qué se "
+            "crea cuando una placa pide identidad. Es una función de IoT Core, "
+            "como las reglas, y por eso va de raya discontinua."
+        ),
+        "como_lo_usamos": (
+            "Antes de crear nada le pregunta al portero. Si dice que sí, crea "
+            "el objeto esp32-<mac>, activa el certificado que pidió la placa, "
+            "le adjunta la política de trabajo y la mete en el grupo de la flota."
+        ),
+        "coste": "Sin precio propio: son mensajes y operaciones de IoT Core.",
+        "recursos": ["PlantillaAprovisionamiento", "RolAprovisionamiento"],
+    },
+    {
+        "id": "portero",
+        "titulo": "Lambda: portero",
+        "servicio": "AWS::Lambda::Function",
+        "clase": 9,
+        "x": 520, "y": 600, "w": 172, "h": 74,
+        "familia": "codigo",
+        "categoria": "computo",
+        "que_es": (
+            "Un «pre-provisioning hook»: la Lambda a la que IoT Core pregunta "
+            "antes de aprovisionar a nadie. Tiene cinco segundos para decir sí o no."
+        ),
+        "como_lo_usamos": (
+            "Busca la MAC en la tabla de la flota y la marca como usada EN LA "
+            "MISMA OPERACIÓN en que la acepta. Un segundo intento con la misma "
+            "MAC se rechaza: quien la copie, como mucho, llega tarde."
+        ),
+        "coste": "Dentro del millón de invocaciones gratis al mes.",
+        "recursos": ["FuncionValidar", "RolValidar", "PermisoValidar"],
+    },
+    {
+        "id": "placa_flota",
+        "titulo": "Placa de la flota",
+        "servicio": "Con su cert propio",
+        "clase": 9,
+        "x": 24, "y": 720, "w": 158, "h": 74,
+        "familia": "tuyo",
+        "categoria": "tuyo",
+        "que_es": (
+            "La misma placa, ya aprovisionada: esp32-<mac>, con su propio "
+            "certificado. El genérico ya no lo vuelve a usar."
+        ),
+        "como_lo_usamos": (
+            "Publica telemetría en su topic, y por eso entra sola en la cadena "
+            "de arriba. Reporta su firmware en el shadow y escucha si tiene "
+            "trabajos. Su política solo la deja tocar lo suyo."
+        ),
+        "coste": "Gratis: es tu placa.",
+        "recursos": ["PoliticaFlota", "GrupoFlota"],
+    },
+    {
+        "id": "jobs",
+        "titulo": "IoT Jobs",
+        "servicio": "Trabajos de OTA",
+        "clase": 9,
+        "x": 256, "y": 720, "w": 168, "h": 74,
+        "familia": "regla",
+        "categoria": "iot",
+        "que_es": (
+            "Órdenes que IoT Core le entrega a un dispositivo y de las que lleva "
+            "la cuenta: en cola, en curso, hecha o fallida."
+        ),
+        "como_lo_usamos": (
+            "Le da a la placa la versión, la huella y una URL firmada al .bin "
+            "que caduca en una hora. La placa va diciendo en qué paso está; si "
+            "se calla diez minutos a mitad, el trabajo pasa a TIMED_OUT."
+        ),
+        "coste": "0,003 USD por placa y actualización.",
+        "recursos": ["RolUrlFirmada"],
+    },
+    {
+        "id": "lambda_ota",
+        "titulo": "Lambda: OTA",
+        "servicio": "AWS::Lambda::Function",
+        "clase": 9,
+        "x": 520, "y": 720, "w": 172, "h": 74,
+        "familia": "codigo",
+        "categoria": "computo",
+        "que_es": (
+            "La despierta el Stream de la tabla de la flota cada vez que cambia "
+            "una fila. Nadie tiene que estar mirando."
+        ),
+        "como_lo_usamos": (
+            "Si lo que cambió es firmware_deseado, comprueba que el .bin existe, "
+            "lee su huella y crea un trabajo para esa placa. Ni ella ni la placa "
+            "pueden leer el bucket: la URL la firma IoT Jobs con su propio rol."
+        ),
+        "coste": "Dentro del millón de invocaciones gratis al mes.",
+        "recursos": ["FuncionOta", "RolOta", "DisparadorOta"],
+    },
+    {
+        "id": "tabla_flota",
+        "titulo": "Tabla de la flota",
+        "servicio": "AWS::DynamoDB::Table",
+        "clase": 9,
+        "x": 795, "y": 720, "w": 180, "h": 74,
+        "familia": "almacen",
+        "categoria": "basededatos",
+        "que_es": (
+            "Una fila por placa: su MAC, su estado y el firmware que se le pide. "
+            "Es la lista de quién puede entrar."
+        ),
+        "como_lo_usamos": (
+            "La escriben dos: el portero (aprovisionado) y esta plataforma (el "
+            "alta y firmware_deseado). Su Stream le cuenta cada cambio a la "
+            "Lambda de OTA."
+        ),
+        "coste": "Céntimos: bajo demanda, y las lecturas del Stream desde Lambda no se cobran.",
+        "recursos": ["TablaFlota"],
+    },
+    {
+        "id": "plataforma",
+        "titulo": "Esta plataforma",
+        "servicio": "En tu laptop",
+        "clase": 8,
+        "x": 24, "y": 840, "w": 158, "h": 74,
+        "familia": "tuyo",
+        "categoria": "tuyo",
+        "que_es": (
+            "Lo que estás mirando. Para leer usa tus credenciales; para "
+            "escribir, un rol aparte."
+        ),
+        "como_lo_usamos": (
+            "En la pestaña Flota da de alta MAC y sube firmware. Lo hace con el "
+            "rol <prefijo>-rol-plataforma, que solo puede tocar la tabla de la "
+            "flota y la carpeta firmware/. Todo lo demás lo hacen las Lambda."
+        ),
+        "coste": "Gratis: corre en tu máquina.",
+        "recursos": ["RolPlataforma"],
+    },
+    {
+        "id": "s3_firmware",
+        "titulo": "S3: firmware",
+        "servicio": "AWS::S3::Bucket",
+        "clase": 9,
+        "x": 256, "y": 840, "w": 168, "h": 74,
+        "familia": "almacen",
+        "categoria": "almacenamiento",
+        "que_es": (
+            "Un bucket privado con un archivo por versión: firmware/1.2.0.bin."
+        ),
+        "como_lo_usamos": (
+            "Lo llena esta plataforma al subir un .bin, con su sha256 como "
+            "metadato. La placa lo lee solo a través de la URL firmada del trabajo."
+        ),
+        "coste": "Céntimos: unos pocos MB.",
+        "recursos": ["BucketFirmware"],
+    },
 ]
 
 
@@ -367,6 +562,31 @@ ARISTAS = [
      "autoriza": "Rol de IAM de la API (solo lectura)", "rama": "consulta"},
     {"de": "api", "a": "s3", "etiqueta": "GetObject", "via": "pasillo",
      "autoriza": "Rol de IAM de la API (solo lectura)", "rama": "consulta"},
+
+    # --- La flota ---------------------------------------------------
+    #  Tres formas nuevas de ir de una caja a otra (ver diagrama.js):
+    #    codo-abajo  sale por la derecha y entra por ARRIBA de la otra
+    #    izquierda   recta hacia atrás, por la misma fila
+    #    subir       sale por arriba, cruza por el hueco entre filas y
+    #                entra por DEBAJO de la otra
+    {"de": "placa_fabrica", "a": "fleet_prov", "etiqueta": "CSR + MAC",
+     "autoriza": "Cert genérico: solo pedir identidad", "rama": "aprov"},
+    {"de": "fleet_prov", "a": "portero", "etiqueta": "¿MAC?",
+     "autoriza": "Política de recurso de la Lambda", "rama": "aprov"},
+    {"de": "portero", "a": "tabla_flota", "etiqueta": "UpdateItem", "via": "codo-abajo",
+     "autoriza": "Rol del portero: solo UpdateItem en esta tabla", "rama": "aprov"},
+    {"de": "tabla_flota", "a": "lambda_ota", "etiqueta": "Stream", "via": "izquierda",
+     "autoriza": "Rol de la OTA: lee el Stream", "rama": "ota"},
+    {"de": "lambda_ota", "a": "jobs", "etiqueta": "CreateJob", "via": "izquierda",
+     "autoriza": "Rol de la OTA: CreateJob y PassRole", "rama": "ota"},
+    {"de": "placa_flota", "a": "jobs", "etiqueta": "MQTT",
+     "autoriza": "Su cert propio", "rama": "ota"},
+    {"de": "placa_flota", "a": "s3_firmware", "etiqueta": "GET .bin",
+     "autoriza": "URL firmada por IoT Jobs (1 h)", "rama": "ota"},
+    {"de": "plataforma", "a": "s3_firmware", "etiqueta": "PutObject",
+     "autoriza": "Rol de la plataforma: solo firmware/*", "rama": "alta"},
+    {"de": "plataforma", "a": "tabla_flota", "etiqueta": "alta y firmware_deseado", "via": "subir",
+     "autoriza": "Rol de la plataforma: solo esta tabla", "rama": "alta"},
 ]
 
 
@@ -410,6 +630,11 @@ SI_FALTA = {
         ("s3", "deja de recibir", False),
         ("sns", "no llega ningún aviso", False),
         ("cloudwatch", "sin métrica", False),
+        # Fleet Provisioning y Jobs son funciones de IoT Core, igual que
+        # las reglas: sin él no queda puerta ni canal para la OTA.
+        ("fleet_prov", "es una función de IoT Core: desaparece con él", True),
+        ("jobs", "es una función de IoT Core: desaparece con él", True),
+        ("placa_flota", "no tiene dónde conectarse", True),
     ],
     "regla_guardar": [
         ("dynamodb", "deja de recibir filas", False),
@@ -440,6 +665,40 @@ SI_FALTA = {
         ("navegador", "el panel no tiene a quién preguntar", True),
     ],
     "navegador": [],
+
+    # --- La flota ---------------------------------------------------
+    #  Los dos casos que enseñan algo:
+    #    · Quitar el portero NO deja pasar a todo el mundo: deja pasar a
+    #      nadie. Si IoT Core no puede preguntarle, dice que no.
+    #    · Quitar la tabla rompe las dos mitades a la vez, porque el
+    #      portero mira ahí y la OTA se dispara desde ahí.
+    "placa_fabrica": [],
+    "fleet_prov": [
+        ("placa_fabrica", "no tiene a quién pedir identidad: se queda con el genérico", True),
+        ("portero", "nadie le pregunta nada", False),
+    ],
+    "portero": [
+        ("fleet_prov", "sin portero que conteste, no aprovisiona a nadie", True),
+        ("placa_fabrica", "la rechazan siempre, esté o no en la tabla", True),
+    ],
+    "tabla_flota": [
+        ("portero", "no tiene dónde mirar las MAC: rechaza a todas", True),
+        ("lambda_ota", "sin Stream, nada la despierta", True),
+        ("jobs", "no se crean trabajos nuevos", False),
+        ("plataforma", "no puede registrar placas ni pedir OTA", True),
+    ],
+    "lambda_ota": [
+        ("jobs", "firmware_deseado queda escrito y no pasa nada", False),
+    ],
+    "jobs": [
+        ("placa_flota", "no se entera de las OTA; sigue con su firmware", False),
+    ],
+    "s3_firmware": [
+        ("placa_flota", "recibe el trabajo pero no puede descargar: FAILED", False),
+        ("plataforma", "no puede subir firmware", True),
+    ],
+    "placa_flota": [],
+    "plataforma": [],
 }
 
 
@@ -542,5 +801,10 @@ def para_la_pagina():
         # derecha de CloudWatch (termina en 975) y a la izquierda de SNS
         # (empieza en 1045). Si se mete dentro de una caja, la flecha la
         # atraviesa.
-        "lienzo": {"w": 1400, "h": 568, "pasillo": 1045},
+        #
+        # La franja de la flota empieza en 600; la raya que la separa va
+        # en 572, en el hueco entre la API (acaba en 544) y la flota. La
+        # caja más baja acaba en 914.
+        "lienzo": {"w": 1400, "h": 930, "pasillo": 1045,
+                   "franja": {"y": 572, "titulo": "La flota · aprovisionamiento por MAC y OTA · laboratorio 09"}},
     }

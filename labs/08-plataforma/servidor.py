@@ -2,12 +2,16 @@
 #  La plataforma  ·  servidor
 # =====================================================================
 #
-#  Tres cosas y nada más:
+#  Cuatro cosas:
 #
 #    1. Sirve la página (archivos estáticos de /srv/web).
-#    2. Lee TU cuenta de AWS, SOLO LECTURA, con el perfil que le montes.
+#    2. Lee TU cuenta de AWS con el perfil que le montes.
 #    3. Empuja por SSE cada fila nueva que aparece en la tabla, para que
 #       el diagrama se encienda cuando tu dispositivo publica.
+#    4. Opera la flota (flota.py): da de alta placas y sube firmware.
+#       Es lo ÚNICO que escribe, y no lo hace con tus credenciales sino
+#       con un rol que solo puede tocar la tabla de la flota y la
+#       carpeta firmware/ del bucket.
 #
 #  Las credenciales NO bajan nunca al navegador: la página le pregunta a
 #  este servidor, y este servidor habla con AWS. Es el mismo reparto que
@@ -27,6 +31,7 @@ from decimal import Decimal
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 import arquitectura
+import flota
 
 NOMBRE = os.environ.get("NOMBRE_OBJETO", "mi-dispositivo")
 REGION = os.environ.get("AWS_REGION", "us-east-2")
@@ -46,6 +51,7 @@ _ultimo = {"evento": None}
 _modo = {"demo": False, "motivo": "", "cuenta": "", "bucket": ""}
 _estado = {"datos": None, "cuando": 0}
 _cuenta = {"datos": None, "cuando": 0}
+_flota = {"datos": None, "cuando": 0, "turno": 0}
 
 
 # ---------------------------------------------------------------------
@@ -254,6 +260,42 @@ def estado_real():
         return f"{len(m)} métrica(s) en FabLab/Tanques"
     r["nodos"]["cloudwatch"] = mirar(metricas)
 
+    # --- La flota ----------------------------------------------------
+    def plantilla():
+        d = iot.describe_provisioning_template(templateName=flota.PLANTILLA)
+        portero = "con portero" if d.get("preProvisioningHook") else "SIN portero"
+        return ("activa" if d.get("enabled") else "DESACTIVADA") + f" · {portero}"
+    r["nodos"]["fleet_prov"] = mirar(plantilla, flota.PLANTILLA)
+    r["nodos"]["portero"] = mirar(fn(flota.LAMBDA_PORTERO), flota.LAMBDA_PORTERO)
+    r["nodos"]["lambda_ota"] = mirar(fn(flota.LAMBDA_OTA), flota.LAMBDA_OTA)
+
+    def tabla_flota():
+        d = s.client("dynamodb").describe_table(TableName=flota.TABLA)["Table"]
+        stream = "con Stream" if d.get("StreamSpecification", {}).get("StreamEnabled") else "SIN Stream"
+        return f"{d['ItemCount']} placa(s) · {stream}"
+    r["nodos"]["tabla_flota"] = mirar(tabla_flota, flota.TABLA)
+
+    def firmware():
+        o = s.client("s3").list_objects_v2(Bucket=flota.bucket(_modo["cuenta"]), Prefix="firmware/")
+        return f"{o.get('KeyCount', 0)} versión(es) subida(s)"
+    r["nodos"]["s3_firmware"] = mirar(firmware, flota.bucket(_modo["cuenta"]))
+
+    def trabajos():
+        js = iot.list_jobs(maxResults=100).get("jobs", [])
+        ota = [j for j in js if j["jobId"].startswith("ota-")]
+        return f"{len(ota)} trabajo(s) de OTA"
+    r["nodos"]["jobs"] = mirar(trabajos)
+
+    def grupo():
+        cosas = iot.list_things_in_thing_group(thingGroupName=flota.GRUPO)["things"]
+        return f"{len(cosas)} placa(s) en {flota.GRUPO}"
+    r["nodos"]["placa_flota"] = mirar(grupo, flota.GRUPO)
+
+    def generica():
+        iot.get_policy(policyName=f"{flota.PREFIJO}-politica-generica")
+        return "su política existe; el certificado lo crea la fábrica"
+    r["nodos"]["placa_fabrica"] = mirar(generica, f"{flota.PREFIJO}-politica-generica")
+
     return r
 
 
@@ -457,6 +499,26 @@ def cuenta():
                 roles,
                 _consola("iam/home#/roles", global_=True)),
             direccion(
+                "Plantilla de aprovisionamiento de la flota",
+                "El nombre que la placa pone en el topic al pedir identidad: "
+                "$aws/provisioning-templates/<este>/provision/json. Si no "
+                "coincide con el del firmware, la placa no encuentra la puerta.",
+                f"aws iot describe-provisioning-template --template-name {flota.PLANTILLA}",
+                lambda: iot.describe_provisioning_template(
+                    templateName=flota.PLANTILLA)["templateName"],
+                _consola("iot/home?region=%s#/provisioningtemplatehub" % REGION),
+                flota.PLANTILLA),
+            direccion(
+                "Bucket de firmware",
+                "Donde se guarda cada versión como firmware/<versión>.bin. Es "
+                "privado: la placa descarga por una URL firmada que caduca en "
+                "una hora.",
+                f"aws s3 ls s3://{flota.bucket(yo['Account'])}/firmware/",
+                lambda: (s.client("s3").head_bucket(Bucket=flota.bucket(yo["Account"]))
+                         and flota.bucket(yo["Account"])),
+                _consola("s3/buckets/%s?region=%s" % (flota.bucket(yo["Account"]), REGION)),
+                flota.bucket(yo["Account"])),
+            direccion(
                 "Endpoint de credenciales de IoT",
                 "Sirve para que un dispositivo cambie su certificado por "
                 "credenciales de IAM temporales. En este curso NO hace falta: "
@@ -551,7 +613,67 @@ class Manejador(SimpleHTTPRequestHandler):
         if ruta == "/api/eventos":
             return self._eventos()
 
+        if ruta == "/api/flota":
+            if _modo["demo"]:
+                return self._json({"demo": True, "placas": []})
+            # Tres segundos: la pestaña pregunta cada cinco mientras algo
+            # está en marcha, y son cinco llamadas a AWS por placa.
+            ahora = time.time()
+            if _flota["datos"] is None or ahora - _flota["cuando"] > 3:
+                # Si mientras se leía alguien escribió (un alta, una OTA),
+                # esta lectura ya es vieja: se devuelve, pero NO se guarda,
+                # para que la siguiente vuelva a leer.
+                turno = _flota["turno"]
+                try:
+                    datos = flota.leer(sesion())
+                except Exception as e:
+                    datos = {"error": f"{type(e).__name__}: {e}"[:200]}
+                if turno == _flota["turno"]:
+                    _flota["datos"], _flota["cuando"] = datos, ahora
+                return self._json(datos)
+            return self._json(_flota["datos"])
+
         return super().do_GET()
+
+    # -----------------------------------------------------------------
+    #  Lo único que escribe. Ver flota.py.
+    # -----------------------------------------------------------------
+    def do_POST(self):
+        ruta = self.path.split("?")[0]
+        from urllib.parse import parse_qs
+        param = ({k: v[0] for k, v in parse_qs(self.path.split("?", 1)[1]).items()}
+                 if "?" in self.path else {})
+
+        if _modo["demo"]:
+            return self._json({"error": "En modo demostración no hay cuenta donde escribir."}, 409)
+
+        largo = int(self.headers.get("Content-Length") or 0)
+        if largo > flota.MAX_FIRMWARE:
+            return self._json({"error": "El archivo pasa de 8 MB."}, 413)
+        cuerpo = self.rfile.read(largo) if largo else b""
+
+        try:
+            if ruta == "/api/flota/alta":
+                d = json.loads(cuerpo or b"{}")
+                r = flota.alta(sesion(), _modo["cuenta"], d.get("mac", ""), d.get("nota", ""))
+            elif ruta == "/api/flota/ota":
+                # El .bin viene tal cual en el cuerpo, sin formulario
+                # multiparte: así no hace falta ninguna biblioteca para
+                # leerlo, y la mac y la versión van en la dirección.
+                r = flota.ota(sesion(), _modo["cuenta"], param.get("mac", ""),
+                              param.get("version", ""), cuerpo)
+            else:
+                return self._json({"error": "no existe"}, 404)
+        except flota.Rechazo as e:
+            return self._json({"error": str(e)}, 400)
+        except Exception as e:
+            return self._json({"error": f"{type(e).__name__}: {e}"[:200]}, 500)
+
+        # Que la próxima lectura ya lo vea, y que ninguna que estuviera
+        # en marcha guarde lo de antes.
+        _flota["datos"] = None
+        _flota["turno"] += 1
+        return self._json({"ok": True, **r})
 
     def _datos(self, p):
         if _modo["demo"]:

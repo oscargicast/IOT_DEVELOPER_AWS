@@ -1,0 +1,577 @@
+AWSTemplateFormatVersion: "2010-09-09"
+
+Description: >-
+  Cierre del curso IoT Developer con AWS (FabLab ESAN): una flota de ESP32
+  que sale de fabrica con un certificado GENERICO, se identifica por su MAC
+  contra una tabla de dispositivos autorizados y solo entonces recibe su
+  certificado propio (Fleet Provisioning). Despues, cambiar el campo
+  firmware_deseado de esa misma tabla le manda al dispositivo una
+  actualizacion por OTA (IoT Jobs + S3).
+  Lo que NO crea: el certificado generico. Igual que el del dispositivo en
+  la clase 3, su llave privada se entrega una sola vez y una plantilla no
+  puede guardarla. Se crea despues con labs/09-flota-y-ota/fabrica.py.
+  Esta es la version de CLASE, igual que clase6.yaml y clase7.yaml. La de
+  PRODUCCION es laboratorio.yaml, que trae estos mismos bloques junto con
+  todo lo demas. Alli los nombres logicos que chocaban llevan "Flota"
+  (TablaFlota, PoliticaFlota) y los fisicos salen de NombreObjeto.
+
+# =====================================================================
+#  Desplegar:
+#    aws cloudformation deploy --template-file infra/flota.yaml \
+#      --stack-name flota --capabilities CAPABILITY_NAMED_IAM \
+#      --region us-east-2 --profile curso
+#
+#  Borrar (vacia antes el bucket de firmware, o el borrado falla):
+#    aws s3 rm s3://flota-firmware-<cuenta> --recursive --profile curso
+#    aws cloudformation delete-stack --stack-name flota --profile curso
+# =====================================================================
+
+Parameters:
+
+  Prefijo:
+    Type: String
+    Default: flota
+    AllowedPattern: "[a-z0-9-]+"
+    Description: >-
+      Delante del nombre de cada recurso. Cambialo si en la misma cuenta
+      van a convivir dos flotas.
+
+Resources:
+
+  # -------------------------------------------------------------------
+  #  1. LA LISTA DE QUIEN PUEDE ENTRAR
+  # -------------------------------------------------------------------
+  #  Una fila por placa. La clave es la MAC, en minusculas y sin dos
+  #  puntos: a4cf12b3c4d5. Los estados son:
+  #
+  #    autorizado    la diste de alta y puede aprovisionarse UNA vez
+  #    aprovisionado ya recibio su certificado; un segundo intento falla
+  #
+  #  El campo firmware_deseado es el que dispara la OTA: lo cambias, y el
+  #  flujo de cambios de la tabla (el Stream) se lo cuenta a la Lambda de
+  #  OTA. Ningun programa tiene que estar mirando.
+  # -------------------------------------------------------------------
+  Tabla:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${Prefijo}-dispositivos"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: mac
+          AttributeType: S
+      KeySchema:
+        - AttributeName: mac
+          KeyType: HASH
+      # Con la imagen vieja Y la nueva, la Lambda puede saber si lo que
+      # cambio fue precisamente el firmware y no otro campo cualquiera.
+      StreamSpecification:
+        StreamViewType: NEW_AND_OLD_IMAGES
+
+  # -------------------------------------------------------------------
+  #  2. DONDE VIVE EL FIRMWARE
+  # -------------------------------------------------------------------
+  #  Un .bin por version: firmware/1.1.0.bin. Privado: nadie lo descarga
+  #  con un enlace fijo. El dispositivo recibe una URL firmada que caduca
+  #  en una hora, y es IoT Jobs quien la firma, no tu codigo.
+  # -------------------------------------------------------------------
+  BucketFirmware:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "${Prefijo}-firmware-${AWS::AccountId}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  # -------------------------------------------------------------------
+  #  3. LAS DOS POLITICAS: LA DE FABRICA Y LA DE TRABAJO
+  # -------------------------------------------------------------------
+  #  Este es el corazon de la leccion de seguridad. El certificado
+  #  generico va en TODAS las placas, asi que hay que dar por hecho que
+  #  algun dia alguien lo saca de una. Por eso su politica no deja hacer
+  #  NADA salvo pedir identidad: ni publicar telemetria, ni tocar un
+  #  shadow, ni escuchar a otros. Con el generico solo se puede llamar a
+  #  la puerta.
+  # -------------------------------------------------------------------
+  PoliticaGenerica:
+    Type: AWS::IoT::Policy
+    Properties:
+      PolicyName: !Sub "${Prefijo}-politica-generica"
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          # El nombre de cliente no se puede atar a un objeto: antes de
+          # aprovisionarse, la placa no ES ningun objeto todavia.
+          - Sid: Conectarse
+            Effect: Allow
+            Action: iot:Connect
+            Resource: !Sub "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:client/*"
+
+          # Los dos unicos sitios donde puede hablar: pedir certificado y
+          # pedir que la registren con SU plantilla, no con cualquiera.
+          - Sid: SoloPedirIdentidad
+            Effect: Allow
+            Action: [iot:Publish, iot:Receive]
+            Resource:
+              - !Sub "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/certificates/create-from-csr/*"
+              - !Sub "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/provisioning-templates/${Prefijo}-aprovisionamiento/provision/*"
+
+          - Sid: SoloEscucharLaRespuesta
+            Effect: Allow
+            Action: iot:Subscribe
+            Resource:
+              - !Sub "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/$aws/certificates/create-from-csr/*"
+              - !Sub "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/$aws/provisioning-templates/${Prefijo}-aprovisionamiento/provision/*"
+
+  # La de trabajo. Mas estrecha que la de laboratorio.yaml a proposito:
+  # alli un dispositivo podia publicar en el topic de OTRO; aqui cada
+  # placa solo toca lo suyo. Con una flota de verdad, eso no es opcional.
+  PoliticaDispositivo:
+    Type: AWS::IoT::Policy
+    Properties:
+      PolicyName: !Sub "${Prefijo}-politica-dispositivo"
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: ConectarseSoloConSuPropioNombre
+            Effect: Allow
+            Action: iot:Connect
+            Resource: !Sub "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:client/${!iot:Connection.Thing.ThingName}"
+
+          - Sid: SuTelemetriaYNadaMas
+            Effect: Allow
+            Action: [iot:Publish, iot:Receive]
+            Resource: !Sub "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topic/fablab/planta1/${!iot:Connection.Thing.ThingName}/*"
+
+          - Sid: SuShadowYSusTrabajos
+            Effect: Allow
+            Action: [iot:Publish, iot:Receive]
+            Resource:
+              - !Sub "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/things/${!iot:Connection.Thing.ThingName}/shadow/*"
+              - !Sub "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/things/${!iot:Connection.Thing.ThingName}/jobs/*"
+
+          - Sid: EscucharLoSuyo
+            Effect: Allow
+            Action: iot:Subscribe
+            Resource:
+              - !Sub "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/fablab/planta1/${!iot:Connection.Thing.ThingName}/*"
+              - !Sub "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/$aws/things/${!iot:Connection.Thing.ThingName}/shadow/*"
+              - !Sub "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/$aws/things/${!iot:Connection.Thing.ThingName}/jobs/*"
+
+  # Todas las placas aprovisionadas caen aqui. Sirve para mandar una OTA
+  # a la flota entera de una vez en vez de placa por placa.
+  GrupoFlota:
+    Type: AWS::IoT::ThingGroup
+    Properties:
+      ThingGroupName: !Sub "${Prefijo}-esp32"
+
+  # -------------------------------------------------------------------
+  #  4. EL PORTERO: LA LAMBDA QUE MIRA LA MAC
+  # -------------------------------------------------------------------
+  #  IoT Core la llama ANTES de crear nada (es un "pre-provisioning
+  #  hook"). Si contesta que no, no se crea ni el objeto ni el
+  #  certificado. Tiene cinco segundos para decidir.
+  # -------------------------------------------------------------------
+  RolValidar:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${Prefijo}-rol-validar"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: marcar-aprovisionado
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Solo UpdateItem: no puede leer la tabla entera, ni borrar,
+              # ni dar de alta placas nuevas. Lo justo para su trabajo.
+              - Effect: Allow
+                Action: dynamodb:UpdateItem
+                Resource: !GetAtt Tabla.Arn
+
+  FuncionValidar:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "${Prefijo}-validar-mac"
+      Runtime: python3.13
+      Handler: index.lambda_handler
+      Role: !GetAtt RolValidar.Arn
+      Timeout: 5
+      Environment:
+        Variables:
+          TABLA: !Ref Tabla
+      Code:
+        ZipFile: |
+          import json
+          import os
+          from datetime import datetime, timezone
+
+          import boto3
+          from botocore.exceptions import ClientError
+
+          tabla = boto3.resource("dynamodb").Table(os.environ["TABLA"])
+
+
+          def normalizar(mac):
+              # "A4:CF:12:B3:C4:D5", "a4-cf-12-..." y "a4cf12b3c4d5" son
+              # la misma placa. En la tabla siempre va la ultima forma.
+              return "".join(c for c in str(mac).lower() if c in "0123456789abcdef")
+
+
+          def lambda_handler(event, context):
+              # Solo lo que sirve para entender la decision. El evento trae
+              # tambien el certificado entero en PEM: no es secreto, pero
+              # tapa en el registro la linea que importa, el si o el no.
+              print(json.dumps({"clientId": event.get("clientId"),
+                                "parameters": event.get("parameters")}))
+              mac = normalizar(event.get("parameters", {}).get("MAC", ""))
+
+              if len(mac) != 12:
+                  print(f"MAC con formato invalido: {mac!r}")
+                  return {"allowProvisioning": False}
+
+              # Comprobar y marcar en UNA sola operacion. Si se hiciera en
+              # dos (leer, y luego escribir), dos placas con la misma MAC
+              # copiada podrian colarse a la vez entre la lectura y la
+              # escritura. La condicion falla tambien si la MAC no existe.
+              try:
+                  tabla.update_item(
+                      Key={"mac": mac},
+                      UpdateExpression="SET estado = :nuevo, aprovisionado_en = :cuando, certificado = :cert",
+                      ConditionExpression="estado = :esperado",
+                      ExpressionAttributeValues={
+                          ":nuevo": "aprovisionado",
+                          ":esperado": "autorizado",
+                          ":cuando": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                          ":cert": event.get("certificateId", ""),
+                      },
+                  )
+              except ClientError as e:
+                  if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                      raise
+                  # Dos motivos distintos, y conviene distinguirlos. Si la
+                  # MAC esta en la tabla, ya se uso: se apunta el rechazo en
+                  # su fila, para que la plataforma lo ensene. Si no esta,
+                  # NO se crea ninguna fila: cualquiera podria llenar la
+                  # tabla inventando MAC. Solo queda en este registro, y la
+                  # plataforma lo lee de aqui.
+                  try:
+                      tabla.update_item(
+                          Key={"mac": mac},
+                          UpdateExpression="SET ultimo_rechazo = :cuando ADD rechazos :uno",
+                          ConditionExpression="attribute_exists(mac)",
+                          ExpressionAttributeValues={
+                              ":cuando": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                              ":uno": 1,
+                          },
+                      )
+                      print(f"RECHAZO-YA-USADA {mac}")
+                  except ClientError:
+                      print(f"RECHAZO-DESCONOCIDA {mac}")
+                  return {"allowProvisioning": False}
+
+              print(f"{mac}: autorizada")
+              # La MAC normalizada vuelve a la plantilla, para que el nombre
+              # del objeto salga igual escriba la placa la MAC como la escriba.
+              return {"allowProvisioning": True, "parameterOverrides": {"MAC": mac}}
+
+  PermisoValidar:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref FuncionValidar
+      Action: lambda:InvokeFunction
+      Principal: iot.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+
+  # -------------------------------------------------------------------
+  #  5. LA PLANTILLA DE APROVISIONAMIENTO
+  # -------------------------------------------------------------------
+  #  Lo que IoT Core crea cuando el portero dice que si: el objeto
+  #  (esp32-<mac>), el certificado que la placa pidio activado, y la
+  #  politica de TRABAJO adjunta. El objeto entra en el grupo de la flota.
+  #
+  #  Es una plantilla dentro de otra plantilla: el TemplateBody tiene su
+  #  propio lenguaje, parecido al de CloudFormation, y va como texto.
+  # -------------------------------------------------------------------
+  RolAprovisionamiento:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${Prefijo}-rol-aprovisionamiento"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: iot.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSIoTThingsRegistration
+
+  PlantillaAprovisionamiento:
+    Type: AWS::IoT::ProvisioningTemplate
+    DependsOn: [PermisoValidar, PoliticaDispositivo, GrupoFlota]
+    Properties:
+      TemplateName: !Sub "${Prefijo}-aprovisionamiento"
+      Description: ESP32 de la flota, identificados por su MAC.
+      Enabled: true
+      ProvisioningRoleArn: !GetAtt RolAprovisionamiento.Arn
+      PreProvisioningHook:
+        TargetArn: !GetAtt FuncionValidar.Arn
+        PayloadVersion: "2020-04-01"
+      TemplateBody: !Sub |
+        {
+          "Parameters": {
+            "MAC": { "Type": "String" },
+            "AWS::IoT::Certificate::Id": { "Type": "String" }
+          },
+          "Resources": {
+            "thing": {
+              "Type": "AWS::IoT::Thing",
+              "OverrideSettings": {
+                "AttributePayload": "MERGE",
+                "ThingGroups": "DO_NOTHING",
+                "ThingTypeName": "REPLACE"
+              },
+              "Properties": {
+                "ThingName": { "Fn::Join": ["", ["esp32-", { "Ref": "MAC" }]] },
+                "AttributePayload": { "mac": { "Ref": "MAC" } },
+                "ThingGroups": ["${Prefijo}-esp32"]
+              }
+            },
+            "certificate": {
+              "Type": "AWS::IoT::Certificate",
+              "Properties": {
+                "CertificateId": { "Ref": "AWS::IoT::Certificate::Id" },
+                "Status": "ACTIVE"
+              }
+            },
+            "policy": {
+              "Type": "AWS::IoT::Policy",
+              "Properties": { "PolicyName": "${PoliticaDispositivo}" }
+            }
+          }
+        }
+
+  # -------------------------------------------------------------------
+  #  6. LA OTA
+  # -------------------------------------------------------------------
+  #  Cuando cambia firmware_deseado en la tabla, el Stream despierta a
+  #  esta Lambda, que crea un IoT Job para esa placa. El documento del
+  #  Job lleva un hueco con forma de URL; IoT Jobs lo rellena con una URL
+  #  firmada de S3 al entregarlo, usando el rol de abajo. Ni la Lambda ni
+  #  la placa tienen permiso para leer el bucket.
+  # -------------------------------------------------------------------
+  RolUrlFirmada:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${Prefijo}-rol-url-firmada"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: iot.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: leer-firmware
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "${BucketFirmware.Arn}/firmware/*"
+
+  RolOta:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${Prefijo}-rol-ota"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        # Leer el Stream de la tabla, y los registros de siempre.
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaDynamoDBExecutionRole
+      Policies:
+        - PolicyName: lanzar-ota
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Mirar que el .bin existe y leer su huella. Sin ListBucket,
+              # un archivo que no existe da 403 en vez de 404, y el
+              # mensaje de error engana.
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "${BucketFirmware.Arn}/firmware/*"
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt BucketFirmware.Arn
+              - Effect: Allow
+                Action: [iot:CreateJob, iot:DescribeThing]
+                Resource:
+                  - !Sub "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:job/*"
+                  - !Sub "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:thing/esp32-*"
+              # Para poder decirle a IoT Jobs "firma con este rol".
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt RolUrlFirmada.Arn
+
+  FuncionOta:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "${Prefijo}-lanzar-ota"
+      Runtime: python3.13
+      Handler: index.lambda_handler
+      Role: !GetAtt RolOta.Arn
+      Timeout: 30
+      Environment:
+        Variables:
+          BUCKET: !Ref BucketFirmware
+          ROL_URL: !GetAtt RolUrlFirmada.Arn
+      Code:
+        ZipFile: |
+          import json
+          import os
+          import time
+
+          import boto3
+          from botocore.exceptions import ClientError
+
+          iot = boto3.client("iot")
+          s3 = boto3.client("s3")
+          BUCKET = os.environ["BUCKET"]
+          ROL_URL = os.environ["ROL_URL"]
+
+
+          def texto(imagen, campo):
+              return imagen.get(campo, {}).get("S")
+
+
+          def lambda_handler(event, context):
+              for registro in event["Records"]:
+                  nuevo = registro["dynamodb"].get("NewImage", {})
+                  viejo = registro["dynamodb"].get("OldImage", {})
+                  mac = texto(nuevo, "mac")
+                  version = texto(nuevo, "firmware_deseado")
+
+                  # Solo si lo que cambio es EL FIRMWARE. Al aprovisionarse,
+                  # la placa tambien cambia su fila (el estado), y eso no
+                  # tiene que lanzar ninguna actualizacion.
+                  if not version or version == texto(viejo, "firmware_deseado"):
+                      continue
+                  if texto(nuevo, "estado") != "aprovisionado":
+                      print(f"{mac}: aun no esta aprovisionada, no hay a quien mandarle nada")
+                      continue
+
+                  clave = f"firmware/{version}.bin"
+                  try:
+                      meta = s3.head_object(Bucket=BUCKET, Key=clave)
+                  except ClientError:
+                      print(f"{mac}: no existe {clave} en el bucket. Sube el .bin primero.")
+                      continue
+
+                  cosa = f"esp32-{mac}"
+                  arn = iot.describe_thing(thingName=cosa)["thingArn"]
+                  documento = {
+                      "operacion": "ota",
+                      "version": version,
+                      "tamano": meta["ContentLength"],
+                      "sha256": meta.get("Metadata", {}).get("sha256", ""),
+                      # IoT Jobs cambia este hueco por una URL firmada al
+                      # entregarle el trabajo a la placa.
+                      "url": "${aws:iot:s3-presigned-url:https://s3.amazonaws.com/%s/%s}" % (BUCKET, clave),
+                  }
+                  job = f"ota-{mac}-{version.replace('.', '_')}-{int(time.time())}"
+                  iot.create_job(
+                      jobId=job,
+                      targets=[arn],
+                      document=json.dumps(documento),
+                      description=f"OTA de {cosa} a {version}",
+                      presignedUrlConfig={"roleArn": ROL_URL, "expiresInSec": 3600},
+                      # Si la placa dice "estoy en ello" y luego se calla
+                      # (se quedo sin corriente a media descarga), el trabajo
+                      # pasa a TIMED_OUT en vez de quedarse "en curso" para
+                      # siempre. Mientras siga en cola, sin empezar, no
+                      # caduca: una placa apagada la recoge al encenderse.
+                      timeoutConfig={"inProgressTimeoutInMinutes": 10},
+                  )
+                  print(f"{mac}: creado {job}")
+
+  DisparadorOta:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !GetAtt Tabla.StreamArn
+      FunctionName: !Ref FuncionOta
+      StartingPosition: LATEST
+      BatchSize: 10
+      # Solo modificaciones: dar de alta una placa (INSERT) o borrarla
+      # (REMOVE) no tiene que lanzar nada.
+      FilterCriteria:
+        Filters:
+          - Pattern: '{"eventName": ["MODIFY"]}'
+
+  # -------------------------------------------------------------------
+  #  7. LO QUE PUEDE ESCRIBIR LA PLATAFORMA DE LA CLASE 8
+  # -------------------------------------------------------------------
+  #  La plataforma lee la cuenta con tus credenciales. Pero para dar de
+  #  alta una placa o subir un firmware tiene que ESCRIBIR, y escribir
+  #  con tus credenciales de administrador seria darle a una pagina web
+  #  la cuenta entera. Asi que para escribir asume este rol, que solo
+  #  puede hacer dos cosas: tocar filas de la tabla de la flota y dejar
+  #  archivos en firmware/. Si la plataforma tuviera un fallo, eso es lo
+  #  peor que podria pasar.
+  #
+  #  Lo puede asumir cualquier usuario de esta cuenta que tenga permiso
+  #  sts:AssumeRole (un administrador lo tiene). Por eso el Principal es
+  #  la cuenta y no un usuario concreto: cada alumno entra con el suyo.
+  # -------------------------------------------------------------------
+  RolPlataforma:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${Prefijo}-rol-plataforma"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { AWS: !Sub "arn:aws:iam::${AWS::AccountId}:root" }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: operar-la-flota
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:PutItem, dynamodb:UpdateItem]
+                Resource: !GetAtt Tabla.Arn
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub "${BucketFirmware.Arn}/firmware/*"
+
+Outputs:
+
+  Plantilla:
+    Description: El nombre que la placa usa en el topic de aprovisionamiento.
+    Value: !Ref PlantillaAprovisionamiento
+
+  PoliticaGenerica:
+    Description: Se adjunta al certificado generico (lo hace fabrica.py).
+    Value: !Ref PoliticaGenerica
+
+  Tabla:
+    Description: Donde se dan de alta las MAC y se pide la OTA.
+    Value: !Ref Tabla
+
+  BucketFirmware:
+    Description: Donde se suben los .bin.
+    Value: !Ref BucketFirmware
+
+  Grupo:
+    Description: Todas las placas aprovisionadas.
+    Value: !Ref GrupoFlota

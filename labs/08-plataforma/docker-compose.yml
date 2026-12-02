@@ -44,6 +44,11 @@ services:
       AWS_PROFILE: ${PERFIL_AWS:-curso}
       PLANTILLA: /plantilla/laboratorio.yaml
 
+      # El prefijo de la flota. Vacío = <tu-equipo>-flota, que es lo que
+      # crea laboratorio.yaml. Si desplegaste infra/flota.yaml suelta,
+      # pon el Prefijo que usaste (por defecto, flota).
+      FLOTA_PREFIJO: ${FLOTA_PREFIJO:-}
+
     volumes:
       # Tus credenciales, SOLO LECTURA y solo para el contenedor. No se
       # copian a la imagen y no bajan nunca al navegador.
@@ -58,3 +63,4 @@ services:
       - ./web:/srv/web:ro
       - ./servidor.py:/srv/servidor.py:ro
       - ./arquitectura.py:/srv/arquitectura.py:ro
+      - ./flota.py:/srv/flota.py:ro

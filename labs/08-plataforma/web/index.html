@@ -83,6 +83,13 @@
             </marker>
           </defs>
 
+          <!-- La franja de la flota: una raya y su título. Va antes que
+               las flechas para quedar por debajo de todo. -->
+          <g v-if="lienzo.franja" class="franja">
+            <line :x1="24" :x2="lienzo.w - 24" :y1="lienzo.franja.y" :y2="lienzo.franja.y"></line>
+            <text :x="24" :y="lienzo.franja.y + 16">{{ lienzo.franja.titulo }}</text>
+          </g>
+
           <!-- flechas -->
           <g class="aristas">
             <path v-for="(a, i) in aristasDibujo" :key="'a'+i"
@@ -282,6 +289,154 @@
       <p class="letra-pequena" v-if="!filas.length && !pidiendo">
         No hay filas. Arranca el dispositivo de la clase 4 y espera un minuto.
       </p>
+    </section>
+
+    <!-- ===================================================== FLOTA -->
+    <!-- Lo único de la plataforma que escribe en tu cuenta. Lo hace con
+         un rol aparte que solo puede tocar la tabla de la flota y la
+         carpeta firmware/ del bucket (ver flota.py). -->
+    <section v-show="vista === 'flota'">
+      <p v-if="flota.cargando" class="letra-pequena">Leyendo la flota de tu cuenta…</p>
+
+      <p v-else-if="flota.demo" class="letra-pequena">
+        En modo demostración no hay flota que leer ni donde escribir.
+      </p>
+
+      <div v-else-if="flota.error" class="nota deriva">
+        <strong>No pude leer la flota.</strong> {{ flota.error }}
+      </div>
+
+      <div v-else-if="flota.desplegada === false" class="nota deriva">
+        <strong>No encuentro la tabla <code>{{ flota.tabla }}</code>.</strong>
+        La flota viene en <code>infra/laboratorio.yaml</code>, con el nombre
+        <code>{{ flota.prefijo }}-…</code>. Si la desplegaste aparte con
+        <code>infra/flota.yaml</code>, pon su prefijo en
+        <code>FLOTA_PREFIJO</code> del <code>.env</code> y vuelve a levantar
+        la plataforma.
+      </div>
+
+      <template v-else>
+        <div class="flota-arriba">
+          <form class="tarjeta alta-placa" @submit.prevent="registrar(altaMac)">
+            <h2>Registrar una placa</h2>
+            <p class="letra-pequena">
+              Solo las placas registradas aquí pueden pedir su certificado, y
+              cada una solo una vez. La MAC la ves en el monitor serie al
+              arrancar: <code>Soy a4cf12b3c4d5…</code>
+            </p>
+            <div class="fila-form">
+              <input v-model="altaMac" placeholder="A4:CF:12:B3:C4:D5" class="campo-mac"
+                     aria-label="MAC de la placa">
+              <input v-model="altaNota" placeholder="nota (opcional)" maxlength="80"
+                     aria-label="Nota">
+              <button class="btn" :disabled="ocupado.alta || !altaMac.trim()">Registrar</button>
+            </div>
+            <p v-if="mensajes.alta" :class="['aviso-form', mensajes.alta.ok ? 'ok' : 'mal']">
+              {{ mensajes.alta.texto }}
+            </p>
+
+            <!-- La pregunta que más se hace al empezar con las placas:
+                 el firmware lleva un certificado y nadie dice de dónde sale. -->
+            <details class="como-genericos">
+              <summary>¿De dónde sale el certificado genérico del firmware?</summary>
+              <p>
+                Todas las placas salen de fábrica con <strong>el mismo
+                certificado</strong>, el genérico, que solo sirve para pedir
+                identidad. Lo crea la fábrica <strong>una sola vez por
+                cuenta</strong>, desde <code>labs/09-flota-y-ota</code>:
+              </p>
+              <pre>docker compose run --rm fabrica python fabrica.py generico</pre>
+              <p>
+                Queda en <code>certificados/generico.*</code> y
+                <code>generar_secretos.py</code> lo mete en el
+                <code>secretos.h</code> del firmware. No se puede volver a
+                bajar de AWS: su llave privada se entrega una sola vez.
+              </p>
+              <p v-if="flota.genericos && flota.genericos.length" class="estado-generico bien">
+                En tu cuenta hay {{ flota.genericos.length }}:
+                <code v-for="g in flota.genericos" :key="g.id">{{ g.id }}… ({{ g.estado }})</code>
+              </p>
+              <p v-else-if="flota.genericos" class="estado-generico mal">
+                En tu cuenta todavía no hay ninguno: créalo con el comando de arriba.
+              </p>
+            </details>
+          </form>
+
+          <!-- Si registraste la MAC con un dígito mal, la de verdad sale
+               aquí: el portero la rechazó y lo dejó en su registro. -->
+          <div class="tarjeta desconocidas" v-if="flota.desconocidas && flota.desconocidas.length">
+            <h2>Intentaron entrar sin estar registradas</h2>
+            <p class="letra-pequena">
+              En la última hora. Si una es tuya, regístrala desde aquí: no
+              tendrás que copiar la MAC.
+            </p>
+            <ul>
+              <li v-for="d in flota.desconocidas" :key="d.mac">
+                <code>{{ formatoMac(d.mac) }}</code>
+                <span class="sub">{{ hace(d.cuando) }}</span>
+                <button class="btn-plano" @click="registrar(d.mac)"
+                        :disabled="ocupado.alta">Registrar esta</button>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="tarjeta">
+          <h2>Las placas</h2>
+          <p class="letra-pequena">
+            Se actualiza sola cada cinco segundos. «Lleva» sale del shadow de
+            la placa: es lo que ELLA dice que tiene, no lo que se le pidió.
+          </p>
+          <p v-if="!flota.placas || !flota.placas.length" class="letra-pequena">
+            Ninguna placa registrada todavía.
+          </p>
+          <div class="tabla-ancha" v-else>
+            <table class="tabla-flota">
+              <thead>
+                <tr><th>placa</th><th>aprovisionamiento</th><th>lleva</th>
+                    <th>última lectura</th><th>OTA</th><th>actualizar firmware</th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="p in flota.placas" :key="p.mac">
+                  <td>
+                    <code>{{ formatoMac(p.mac) }}</code>
+                    <div class="sub">{{ p.nota || (p.objeto || '') }}</div>
+                  </td>
+                  <td>
+                    <span :class="['insignia', estadoAprov(p).clase]">{{ estadoAprov(p).texto }}</span>
+                    <div class="sub">{{ estadoAprov(p).detalle }}</div>
+                  </td>
+                  <td>
+                    {{ p.lleva || '—' }}
+                    <div class="sub" v-if="p.firmware_deseado && p.firmware_deseado !== p.lleva">
+                      pedida {{ p.firmware_deseado }}
+                    </div>
+                  </td>
+                  <td>{{ p.ultima_lectura ? hace(p.ultima_lectura) : '—' }}</td>
+                  <td>
+                    <span :class="['insignia', estadoOta(p).clase]">{{ estadoOta(p).texto }}</span>
+                    <div class="sub">{{ estadoOta(p).detalle }}</div>
+                  </td>
+                  <td v-if="p.estado === 'aprovisionado'" class="celda-ota">
+                    <div class="fila-form">
+                      <input type="file" accept=".bin" @change="elegir(p.mac, $event)"
+                             :aria-label="'firmware para ' + p.mac">
+                      <input v-model="versiones[p.mac]" placeholder="1.1.0" class="campo-version"
+                             :aria-label="'versión para ' + p.mac">
+                      <button class="btn" @click="actualizar(p)"
+                              :disabled="ocupado[p.mac]">Actualizar</button>
+                    </div>
+                    <p v-if="mensajes[p.mac]" :class="['aviso-form', mensajes[p.mac].ok ? 'ok' : 'mal']">
+                      {{ mensajes[p.mac].texto }}
+                    </p>
+                  </td>
+                  <td v-else class="sub">cuando se aprovisione</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </template>
     </section>
 
     <!-- ==================================================== CUENTA -->

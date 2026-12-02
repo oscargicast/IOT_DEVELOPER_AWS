@@ -1,8 +1,13 @@
 # El laboratorio en un archivo
 
 `laboratorio.yaml` es una **plantilla de CloudFormation**: describe en texto
-todo lo que construiste a clics en las clases 3 a 6. Con un comando lo creas
-entero, y con otro lo borras entero.
+todo lo que construiste en el curso, de la clase 3 a la flota del cierre. Con
+un comando lo creas entero, y con otro lo borras entero.
+
+**Es la plantilla de producción, y la única.** Las demás de esta carpeta
+(`clase5-alarmas.yaml`, `clase6.yaml`, `clase7.yaml`, `flota.yaml`) son
+documentación: explican por partes, en la clase que toca, una sección de
+`laboratorio.yaml`. Cualquier cambio se hace primero aquí.
 
 | Crea | De qué clase |
 |---|---|
@@ -12,6 +17,20 @@ entero, y con otro lo borras entero.
 | La regla de alarmas, con su rol | 5 |
 | La tabla de DynamoDB y el bucket de S3 | 6 |
 | La regla de guardar, con su rol | 6 |
+| La API de consulta: Lambda de solo lectura, su dirección HTTPS y sus dos permisos | 7 |
+| La regla de métricas a CloudWatch, con su rol | 7 |
+| **La flota**: la tabla de placas autorizadas, el bucket de firmware, la política genérica y la de trabajo, el grupo de placas | 9 |
+| La plantilla de aprovisionamiento, con la Lambda «portero» que mira la MAC | 9 |
+| La Lambda de OTA, disparada por el Stream de la tabla, y el rol que firma las URL de descarga | 9 |
+| El rol con el que escribe la plataforma de la clase 8: solo la tabla de la flota y `firmware/` | 9 |
+
+> Los recursos de la flota se llaman `<NombreObjeto>-flota-…`, para convivir
+> con todo lo demás. En `labs/09-flota-y-ota/.env` eso es
+> `PREFIJO=<NombreObjeto>-flota`, y la salida `FlotaPrefijo` te lo da hecho.
+
+> **La dirección de la API es pública**: no lleva autenticación. Mientras la
+> pila exista, cualquiera con esa URL puede leer tus datos. Por eso el
+> Paso 4 —borrarlo todo— no es opcional.
 
 ---
 
@@ -93,15 +112,22 @@ aws iot describe-endpoint --endpoint-type iot:Data-ATS
 Ese valor va en el `.env` de los laboratorios, junto con el nombre del
 objeto. Ya puedes arrancar el dispositivo de siempre.
 
+Y la dirección de la API, para el panel del laboratorio 07:
+
+```bash
+aws cloudformation describe-stacks --stack-name lab-iot --query "Stacks[0].Outputs[?OutputKey=='DireccionApi'].OutputValue" --output text
+```
+
 ## Paso 4 · Borrarlo todo
 
 ```bash
 aws cloudformation delete-stack --stack-name lab-iot --region us-east-2
 ```
 
-**Esto es lo que más vale de toda la plantilla.** Borra las dos reglas, la
-función, los tres roles, el tema, la tabla y el bucket — en el orden correcto
-de dependencias, sin que se te olvide nada.
+**Esto es lo que más vale de toda la plantilla.** Borra los 35 recursos de la
+tabla de arriba —las reglas, las cuatro funciones, la dirección pública de la
+API, todos los roles, las tablas, los buckets y la flota entera— en el orden
+correcto de dependencias, sin que se te olvide nada.
 
 Es la solución al problema que arrastramos desde la clase 3: recursos
 olvidados gastando en veinte cuentas distintas.
@@ -110,8 +136,14 @@ olvidados gastando en veinte cuentas distintas.
 > - **El certificado**, porque no lo creó la plantilla. Hay que desadjuntarlo
 >   primero (`detach-policy`, `detach-thing-principal`) y después
 >   `update-certificate --new-status INACTIVE` y `delete-certificate`.
-> - **El bucket, si tiene objetos dentro.** CloudFormation no borra buckets
->   con contenido: primero `aws s3 rm s3://TU-BUCKET --recursive`.
+> - **Los buckets, si tienen objetos dentro.** CloudFormation no borra buckets
+>   con contenido: primero `aws s3 rm s3://TU-BUCKET --recursive`. Son dos: el
+>   de la telemetría y el de firmware de la flota.
+>
+> Y de la flota, lo que no creó CloudFormation sino la propia flota al
+> funcionar: **el certificado genérico** y **las placas aprovisionadas**
+> (`esp32-…`, con sus certificados). No cuestan nada, pero no se van con la
+> pila.
 
 ---
 
@@ -136,5 +168,12 @@ líneas que no se pueden olvidar.
 
 ## Probada de verdad
 
-Esta plantilla se desplegó en una cuenta real antes de publicarla: los trece
-recursos se crearon correctamente y la pila se borró sin dejar restos.
+**Entera, con la flota incluida: 35 recursos.** Se desplegó en la cuenta del
+curso el 1 de diciembre de 2026, con un nombre aparte para no tocar lo que ya
+había. Los 35 se crearon a la primera (`CREATE_COMPLETE`) y la pila se borró
+sin dejar restos (`DELETE_COMPLETE`).
+
+Por partes, además, cada sección se probó funcionando: las clases 3 a 6 con
+sus trece recursos, la 7 desplegada como `clase7.yaml`, y la flota desplegada
+como `flota.yaml`, con placas que se aprovisionaron y se actualizaron por OTA
+de verdad.
