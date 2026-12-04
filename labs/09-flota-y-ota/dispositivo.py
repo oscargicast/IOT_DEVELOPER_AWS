@@ -13,6 +13,10 @@ carpeta certificados/placas/<mac>/):
   - Si lo tiene, se conecta con el SUYO, manda telemetría, reporta su
     versión de firmware en el shadow y escucha si hay una OTA pendiente.
 
+Lo que mide lo decide su firmware. El de fábrica está aquí abajo
+(medir_de_fabrica); uno nuevo llega por OTA (firmware_simulado.py), se
+guarda en la flash y se ejecuta al reiniciar, como en un ESP32.
+
 Para simular varias placas, cambia MAC en el .env (o pásala delante:
 docker compose run --rm -e MAC=11:22:33:44:55:66 dispositivo).
 """
@@ -56,7 +60,9 @@ FLASH = CARPETA / "placas" / MAC
 MI_CERT = FLASH / "dispositivo.cert.pem"
 MI_LLAVE = FLASH / "dispositivo.private.key"
 MI_VERSION = FLASH / "version.txt"
+# El firmware instalado por OTA. Si no hay, corre el de fábrica.
 MI_FIRMWARE = FLASH / "firmware.bin"
+VERSION_FABRICA = "1.0.0"
 # Una OTA flasheada pero aún no confirmada: se confirma DESPUÉS de
 # reiniciar, que es cuando se sabe que el firmware nuevo arranca.
 PENDIENTE = FLASH / "ota-pendiente.json"
@@ -208,7 +214,7 @@ def aprovisionar() -> None:
         serialization.NoEncryption()))
     MI_CERT.write_text(r["certificatePem"])
     if not MI_VERSION.exists():
-        MI_VERSION.write_text("1.0.0")
+        MI_VERSION.write_text(VERSION_FABRICA)
     print(f"  2/2 registrada como «{r2['thingName']}». Certificado guardado en mi flash.")
     print("  El genérico ya no lo vuelvo a usar.\n")
 
@@ -218,7 +224,32 @@ def aprovisionar() -> None:
 # ---------------------------------------------------------------------
 
 def version() -> str:
-    return MI_VERSION.read_text().strip() if MI_VERSION.exists() else "1.0.0"
+    return MI_VERSION.read_text().strip() if MI_VERSION.exists() else VERSION_FABRICA
+
+
+def medir_de_fabrica() -> dict:
+    # El nivel se mantiene por debajo de 80 a propósito: con la regla de
+    # alarmas de la clase 5 activa, cada lectura alta te mandaría un correo.
+    return {"nivel": round(random.uniform(30, 70), 1),
+            "temp": round(random.uniform(18, 28), 1)}
+
+
+def cargar_firmware(datos: bytes):
+    """Devuelve el medir() de un firmware, o lanza si no lo es.
+
+    Es lo que hace el ESP32 antes de flashear: comprobar que la imagen es
+    suya. Un .bin cualquiera, como el de subir-prueba, no pasa de aquí.
+    """
+    ns: dict = {"__name__": "firmware"}
+    exec(compile(datos.decode("utf-8"), "firmware", "exec"), ns)
+    medir = ns.get("medir")
+    if not callable(medir):
+        raise ValueError("no tiene medir()")
+    muestra = medir()
+    if not isinstance(muestra, dict):
+        raise ValueError("medir() no devuelve un diccionario")
+    json.dumps(muestra)  # que se pueda mandar por MQTT
+    return medir
 
 
 class Placa:
@@ -229,8 +260,9 @@ class Placa:
         self.jobs = f"$aws/things/{OBJETO}/jobs"
 
     def arrancar(self) -> None:
+        self.medir, fallo = self.firmware_instalado()
         print(f"Arranco como {OBJETO} con firmware {version()}.")
-        self.confirmar_ota_pendiente()
+        self.confirmar_ota_pendiente(fallo)
 
         # Lo que tengo de verdad, en el shadow. La fábrica lo lee de aquí.
         self.con.publicar(f"$aws/things/{OBJETO}/shadow/update",
@@ -242,8 +274,25 @@ class Placa:
                            f"{self.jobs}/$next/get/accepted")
         self.con.publicar(f"{self.jobs}/$next/get", {})
 
-    def confirmar_ota_pendiente(self) -> None:
-        """Si acabo de reiniciar tras una OTA, ahora sí digo que salió bien.
+    def firmware_instalado(self):
+        """El medir() del firmware de la flash, o el de fábrica si no hay.
+
+        Devuelve también el error si el de la flash no arranca. Antes de
+        flashear ya se comprobó, así que solo pasa con uno estropeado a
+        mano o con uno de antes de este cambio.
+        """
+        if not MI_FIRMWARE.exists():
+            return medir_de_fabrica, None
+        try:
+            return cargar_firmware(MI_FIRMWARE.read_bytes()), None
+        except Exception as e:
+            print(f"  el firmware de la flash no arranca ({e}). Vuelvo al de fábrica.")
+            MI_FIRMWARE.unlink()
+            MI_VERSION.write_text(VERSION_FABRICA)
+            return medir_de_fabrica, str(e)
+
+    def confirmar_ota_pendiente(self, fallo: str | None) -> None:
+        """Si acabo de reiniciar tras una OTA, ahora sí digo cómo salió.
 
         Confirmar ANTES de reiniciar sería mentir: el firmware podría no
         arrancar. Es la misma razón por la que el ESP32 de verdad marca la
@@ -253,13 +302,13 @@ class Placa:
             return
         p = json.loads(PENDIENTE.read_text())
         tema = f"{self.jobs}/{p['jobId']}/update"
+        estado = "FAILED" if fallo else "SUCCEEDED"
+        detalles = ({"motivo": f"no arrancó: {fallo}"[:200]} if fallo
+                    else {"version": version(), "resultado": "arrancó bien"})
         self.con.suscribir(f"{tema}/accepted", f"{tema}/rejected")
-        ok, r = self.con.pedir(tema, {
-            "status": "SUCCEEDED",
-            "statusDetails": {"version": version(), "resultado": "arrancó bien"},
-        })
+        ok, r = self.con.pedir(tema, {"status": estado, "statusDetails": detalles})
         PENDIENTE.unlink()
-        print(f"  OTA {p['jobId']} confirmada: {'SUCCEEDED' if ok else r}")
+        print(f"  OTA {p['jobId']} confirmada: {estado if ok else r}")
 
     def recibir(self, topic: str, cuerpo: dict) -> None:
         if not topic.startswith(self.jobs):
@@ -300,7 +349,15 @@ class Placa:
                                      "statusDetails": {"motivo": "sha256 no coincide"}})
             return
 
-        print(f"  descargados {len(datos)} bytes · sha256 correcto")
+        try:
+            cargar_firmware(datos)
+        except Exception as e:
+            print(f"  no es un firmware de esta placa ({e}): NO flasheo")
+            self.con.publicar(tema, {"status": "FAILED", "statusDetails": {
+                "motivo": f"no es un firmware de esta placa: {e}"[:200]}})
+            return
+
+        print(f"  descargados {len(datos)} bytes · sha256 correcto · firmware válido")
         MI_FIRMWARE.write_bytes(datos)
         MI_VERSION.write_text(nueva)
         PENDIENTE.write_text(json.dumps({"jobId": job}))
@@ -310,14 +367,12 @@ class Placa:
     def trabajar(self) -> bool:
         """Devuelve True si hay que reiniciar."""
         while not self.reiniciar.is_set():
-            # El nivel se mantiene por debajo de 80 a propósito: con la
-            # regla de alarmas de la clase 5 activa, cada lectura alta te
-            # mandaría un correo.
-            muestra = {"nivel": round(random.uniform(30, 70), 1),
-                       "temp": round(random.uniform(18, 28), 1),
-                       "firmware": version(), "ts": round(time.time(), 1)}
+            muestra = {**self.medir(), "firmware": version(),
+                       "ts": round(time.time(), 1)}
             self.con.publicar(f"fablab/planta1/{OBJETO}/telemetria", muestra)
-            print(f"  tx  nivel {muestra['nivel']:5.1f}   firmware {muestra['firmware']}")
+            # Lo mismo que imprime el ESP32 por el monitor serie: el JSON
+            # entero, tal cual sale hacia AWS.
+            print(f"  tx {json.dumps(muestra, separators=(',', ':'))}")
             self.reiniciar.wait(INTERVALO)
         self.con.cerrar()
         return True

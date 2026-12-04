@@ -57,7 +57,7 @@ políticas, el grupo, la plantilla de aprovisionamiento, las dos Lambda, sus
 roles y el rol con el que escribe la plataforma de la clase 8.
 
 ```powershell
-aws cloudformation deploy --template-file infra/flota.yaml --stack-name flota --capabilities CAPABILITY_NAMED_IAM --region us-east-2 --profile curso
+aws cloudformation deploy --template-file infra/flota.yaml --stack-name flota --capabilities CAPABILITY_NAMED_IAM --region us-east-1 --profile oscar
 ```
 
 Desde la raíz del repositorio. Cada bloque de la plantilla lleva su porqué
@@ -79,7 +79,7 @@ Copy-Item .env.example .env
 Y rellena `AWS_IOT_ENDPOINT` (el mismo de la clase 3). Si no lo tienes:
 
 ```powershell
-aws iot describe-endpoint --endpoint-type iot:Data-ATS --profile curso --region us-east-2
+aws iot describe-endpoint --endpoint-type iot:Data-ATS --profile oscar --region us-east-1
 ```
 
 ## 2. La fábrica crea el certificado genérico
@@ -122,7 +122,7 @@ docker compose run --rm dispositivo
   2/2 registrada como «esp32-a4cf12b3c4d5». Certificado guardado en mi flash.
 
 Arranco como esp32-a4cf12b3c4d5 con firmware 1.0.0.
-  tx  nivel  54.1   firmware 1.0.0
+  tx {"nivel":54.1,"temp":23.7,"firmware":"1.0.0","ts":1796067704.3}
 ```
 
 Déjala corriendo. En otra terminal:
@@ -145,10 +145,15 @@ publica ahí.
 
 ## 5. La OTA
 
-Sube una versión. Para probar sin compilar nada, uno de mentira:
+Una OTA cambia el **programa** de la placa. En un ESP32 el programa es el
+`.bin`; en la simulada es [`firmware_simulado.py`](firmware_simulado.py), y
+su `medir()` decide qué se manda. El que viene cambia `nivel` y `temp` por
+`nivel1` y `temp2`, para que la OTA se note en la telemetría.
+
+Súbelo como versión 1.1.0:
 
 ```powershell
-docker compose run --rm fabrica python fabrica.py subir-prueba 1.1.0
+docker compose run --rm fabrica python fabrica.py subir firmware_simulado.py 1.1.0
 ```
 
 Y pídela. Esto **solo escribe un campo en la tabla**; no llama a nada más:
@@ -161,17 +166,28 @@ En la terminal de la placa, en unos segundos:
 
 ```
   OTA recibida: 1.0.0 → 1.1.0
-  descargados 200025 bytes · sha256 correcto
+  descargados 897 bytes · sha256 correcto · firmware válido
   flasheado. Reinicio para arrancar con el nuevo…
 
 --- reinicio ---
 
 Arranco como esp32-a4cf12b3c4d5 con firmware 1.1.0.
   OTA ota-a4cf12b3c4d5-1_1_0-1796067704 confirmada: SUCCEEDED
+  tx {"nivel1":48.3,"temp2":21.9,"firmware":"1.1.0","ts":1796067720.4}
 ```
 
 Fíjate en **cuándo** dice que salió bien: después de reiniciar, no antes.
 Confirmar antes sería mentir: el firmware nuevo podría no arrancar.
+
+> **Las claves nuevas no las ve nadie más.** Las reglas de las clases 5 a 7
+> leen `nivel` y `temp`: con `nivel1` y `temp2` la telemetría sigue llegando
+> a AWS, pero las alarmas y las métricas ya no la cuentan. Para volver, deja
+> `medir()` como estaba y súbelo como 1.2.0.
+
+**Un firmware que no lo es, no se instala.** `fabrica.py subir-prueba 1.3.0`
+sube bytes al azar. La placa los descarga, la huella cuadra, pero al
+comprobar si es un firmware suyo ve que no: deja el trabajo en `FAILED` y
+sigue con el que tenía. Un ESP32 de verdad hace lo mismo.
 
 ```powershell
 docker compose run --rm fabrica python fabrica.py trabajos a4:cf:12:b3:c4:d5
@@ -238,7 +254,7 @@ normal) o la política genérica no dejando llegar a él. Se distinguen mirando 
 la Lambda se ejecutó:
 
 ```powershell
-aws logs tail /aws/lambda/flota-validar-mac --since 10m --profile curso --region us-east-2
+aws logs tail /aws/lambda/flota-validar-mac --since 10m --profile oscar --region us-east-1
 ```
 
 Si sale `RECHAZO-DESCONOCIDA <mac>`, es el portero y esa MAC no está en la
@@ -281,11 +297,11 @@ veces son 0,27 USD. El resto son céntimos.
 ## Para borrar
 
 ```powershell
-aws s3 rm s3://flota-firmware-<tu-cuenta> --recursive --profile curso
+aws s3 rm s3://flota-firmware-<tu-cuenta> --recursive --profile oscar
 ```
 
 ```powershell
-aws cloudformation delete-stack --stack-name flota --profile curso --region us-east-2
+aws cloudformation delete-stack --stack-name flota --profile oscar --region us-east-1
 ```
 
 El bucket hay que vaciarlo antes: CloudFormation no borra un bucket con cosas.

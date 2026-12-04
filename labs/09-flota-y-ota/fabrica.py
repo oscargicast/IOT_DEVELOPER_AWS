@@ -3,8 +3,11 @@
     python fabrica.py generico                  crea el certificado genérico
     python fabrica.py alta <mac> [nota]         autoriza una placa
     python fabrica.py lista                     cómo está cada placa
-    python fabrica.py subir <archivo.bin> <ver> sube una versión de firmware
-    python fabrica.py subir-prueba <ver>        sube un firmware de mentira
+    python fabrica.py subir <archivo> <ver>     sube una versión de firmware
+                                                (firmware_simulado.py para la
+                                                placa simulada, el .bin para un ESP32)
+    python fabrica.py subir-prueba <ver>        sube bytes al azar: ninguna placa
+                                                lo instala, y así se ve que comprueban
     python fabrica.py limpiar                   borra certificados de intentos fallidos
     python fabrica.py ota <mac> <ver>           pide la OTA de una placa
     python fabrica.py trabajos <mac>            cómo van sus OTA
@@ -196,11 +199,13 @@ def subir(archivo: str, version: str) -> None:
 
 
 def subir_prueba(version: str) -> None:
-    """Sube un firmware de mentira, para probar la OTA sin compilar nada.
+    """Sube un firmware de mentira: unos cientos de KB al azar.
 
-    Son unos cientos de KB al azar con la versión al principio. La placa
-    simulada lo descarga, comprueba la huella y lo "flashea"; un ESP32 de
-    verdad lo rechazaría, porque no es un binario suyo.
+    Ninguna placa lo instala. Tanto la simulada como un ESP32 lo
+    descargan, comprueban la huella (bien) y luego que sea un firmware
+    suyo (mal): dejan el trabajo en FAILED y siguen con el que tenían.
+    Sirve para ver esa comprobación. Para una OTA que salga bien en la
+    simulada, sube firmware_simulado.py con `subir`.
     """
     import tempfile
     datos = f"FIRMWARE DE PRUEBA {version} ".encode() + os.urandom(200_000)
