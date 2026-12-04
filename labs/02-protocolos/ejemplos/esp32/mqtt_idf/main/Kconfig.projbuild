@@ -1,0 +1,31 @@
+menu "Laboratorio MQTT"
+
+    config LAB_WIFI_SSID
+        string "Wi-Fi: nombre de la red"
+        default ""
+        help
+            La MISMA red a la que está conectada la computadora con Docker.
+
+    config LAB_WIFI_PASSWORD
+        string "Wi-Fi: contraseña"
+        default ""
+
+    config LAB_MQTT_HOST
+        string "MQTT: IP de la computadora con Docker"
+        default "192.168.1.100"
+        help
+            NO "localhost": para el ESP32, localhost sería él mismo.
+            macOS: ipconfig getifaddr en0  ·  Windows: ipconfig
+
+    config LAB_MQTT_PORT
+        int "MQTT: puerto"
+        default 1883
+
+    config LAB_DEVICE_ID
+        string "ID del dispositivo"
+        default "esp32-01"
+        help
+            Único por alumno: dos clientes con el mismo id se expulsan del broker.
+            Se usa en los topics fablab/planta1/<ID>/...
+
+endmenu
