@@ -31,6 +31,9 @@ services:
       # los de la tabla, el bucket, el tema y las reglas, así que si no
       # coincide con el que desplegaste, no cuadra ni uno.
       NOMBRE_OBJETO: ${DISPOSITIVO_ID:-mi-dispositivo}
+      # Solo si tu objeto de IoT no se llama igual (test_1 frente a test-1).
+      # Vacío = el mismo que DISPOSITIVO_ID.
+      DISPOSITIVO: ${OBJETO_IOT:-}
       AWS_REGION: ${AWS_REGION:-us-east-2}
 
       # El perfil del curso. Se llama PERFIL_AWS y no AWS_PROFILE a
@@ -48,6 +51,9 @@ services:
       # crea laboratorio.yaml. Si desplegaste infra/flota.yaml suelta,
       # pon el Prefijo que usaste (por defecto, flota).
       FLOTA_PREFIJO: ${FLOTA_PREFIJO:-}
+
+      # Tu nombre, en la franja de arriba. Vacío = sin franja.
+      AUTOR: ${AUTOR:-}
 
     volumes:
       # Tus credenciales, SOLO LECTURA y solo para el contenedor. No se

@@ -240,14 +240,21 @@ def desconocidas(logs, registradas):
     de verdad, con un botón para registrarla.
     """
     desde = int((datetime.now(timezone.utc) - timedelta(hours=1)).timestamp() * 1000)
+    # Con el paginador, no una sola llamada: CloudWatch reparte la búsqueda
+    # por flujos de registro y la primera página puede traer solo los
+    # rechazos viejos, dejando el de la placa que acabas de enchufar en la
+    # segunda.
+    eventos = []
     try:
-        r = logs.filter_log_events(
-            logGroupName=f"/aws/lambda/{LAMBDA_PORTERO}", startTime=desde,
-            filterPattern='"RECHAZO-DESCONOCIDA"', limit=100)
+        for pagina in logs.get_paginator("filter_log_events").paginate(
+                logGroupName=f"/aws/lambda/{LAMBDA_PORTERO}", startTime=desde,
+                filterPattern='"RECHAZO-DESCONOCIDA"',
+                PaginationConfig={"MaxItems": 200}):
+            eventos += pagina.get("events", [])
     except ClientError:
         return []
     vistas = {}
-    for ev in r.get("events", []):
+    for ev in eventos:
         partes = ev["message"].split()
         if len(partes) >= 2:
             mac = normalizar(partes[1])

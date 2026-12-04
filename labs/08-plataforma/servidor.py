@@ -25,6 +25,7 @@
 import json
 import os
 import queue
+import re
 import threading
 import time
 from decimal import Decimal
@@ -34,7 +35,14 @@ import arquitectura
 import flota
 
 NOMBRE = os.environ.get("NOMBRE_OBJETO", "mi-dispositivo")
+# El objeto de IoT, que también es la clave «dispositivo» de la tabla y el
+# tercer nivel del topic. Casi siempre es NOMBRE. Solo cambia si el objeto se
+# creó a mano con guion bajo (test_1): un bucket no acepta «_», así que los
+# recursos llevan guion (test-1) y el objeto no.
+DISPOSITIVO = os.environ.get("DISPOSITIVO") or NOMBRE
 REGION = os.environ.get("AWS_REGION", "us-east-2")
+# Quién firma la plataforma, arriba del todo. Vacío = sin franja.
+AUTOR = os.environ.get("AUTOR", "").strip()
 WEB = "/srv/web"
 PUERTO = 80
 
@@ -95,12 +103,35 @@ def limpiar(x):
 def filas(s, n=50, desde=None, hasta=None, ascendente=False):
     from boto3.dynamodb.conditions import Key
     tabla = s.resource("dynamodb").Table(TABLA)
-    cond = Key("dispositivo").eq(NOMBRE)
+    cond = Key("dispositivo").eq(DISPOSITIVO)
     if desde and hasta:
         cond = cond & Key("momento").between(desde, hasta)
     r = tabla.query(KeyConditionExpression=cond,
                     ScanIndexForward=ascendente, Limit=n)
     return limpiar(r["Items"])
+
+
+def filtro_alarma(s):
+    """El WHERE que de verdad tiene la regla de alarmas, leído de la cuenta.
+
+    Se lee de la regla y no se escribe aquí: si alguien cambia la SQL, el
+    gráfico lo refleja sin tocar la plataforma. Solo se entienden las
+    condiciones «campo > número» (o >=) sobre nivel y temp; con otra forma,
+    como «alarma = true», no hay franjas que dibujar.
+    """
+    nombre = f"{NOMBRE.replace('-', '_')}_alarmas"
+    try:
+        sql = s.client("iot").get_topic_rule(ruleName=nombre)["rule"]["sql"]
+    except Exception:
+        return None
+    m = re.search(r"\bWHERE\b(.*)", sql, re.IGNORECASE | re.DOTALL)
+    donde = m.group(1).strip() if m else ""
+    condiciones = []
+    for campo in ("nivel", "temp"):
+        c = re.search(rf"\b{campo}\s*(>=|>)\s*(-?\d+(?:\.\d+)?)", donde, re.IGNORECASE)
+        if c:
+            condiciones.append({"campo": campo, "op": c.group(1), "valor": float(c.group(2))})
+    return {"regla": nombre, "donde": donde, "condiciones": condiciones}
 
 
 # ---------------------------------------------------------------------
@@ -144,7 +175,7 @@ def vigia():
         import random
         while True:
             nivel = round(random.uniform(5, 100), 1)
-            fila = {"dispositivo": NOMBRE, "momento": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()),
+            fila = {"dispositivo": DISPOSITIVO, "momento": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()),
                     "nivel": nivel, "temp": round(random.uniform(18, 35), 1),
                     "alarma": nivel > 90}
             repartir({"tipo": "fila", "fila": fila, "ramas": ramas_de(fila), "demo": True})
@@ -222,7 +253,7 @@ def estado_real():
     sub = NOMBRE.replace("-", "_")
 
     r["nodos"]["iotcore"] = mirar(
-        lambda: iot.describe_thing(thingName=NOMBRE)["thingName"], NOMBRE)
+        lambda: iot.describe_thing(thingName=DISPOSITIVO)["thingName"], DISPOSITIVO)
     r["nodos"]["regla_guardar"] = mirar(regla(f"{sub}_guardar"), f"{sub}_guardar")
     r["nodos"]["regla_alarmas"] = mirar(regla(f"{sub}_alarmas"), f"{sub}_alarmas")
     r["nodos"]["regla_metrica"] = mirar(regla(f"{sub}_metricas"), f"{sub}_metricas")
@@ -447,7 +478,7 @@ def cuenta():
         "usuario": yo["Arn"].rsplit("/", 1)[-1],
         "perfil": os.environ.get("AWS_PROFILE") or "(las credenciales por defecto)",
         "equipo": NOMBRE,
-        "topic": f"fablab/planta1/{NOMBRE}/telemetria",
+        "topic": f"fablab/planta1/{DISPOSITIVO}/telemetria",
         "direcciones": [
             direccion(
                 "Endpoint de datos de IoT Core",
@@ -575,6 +606,7 @@ class Manejador(SimpleHTTPRequestHandler):
         if ruta == "/api/arquitectura":
             d = arquitectura.para_la_pagina()
             d["equipo"] = NOMBRE
+            d["autor"] = AUTOR
             d["demo"] = _modo["demo"]
             d["motivo"] = _modo["motivo"]
             return self._json(d)
@@ -687,7 +719,7 @@ class Manejador(SimpleHTTPRequestHandler):
                           ascendente=True)
             else:
                 f = filas(s, n=n)
-            cuerpo = {"filas": f}
+            cuerpo = {"filas": f, "filtro": filtro_alarma(s)}
             if accion == "resumen":
                 umbral = float(p.get("umbral", 90))
                 niveles = [x["nivel"] for x in f if "nivel" in x]

@@ -41,6 +41,23 @@ code { font-family: var(--mono); font-size: .92em; }
 main { padding: 18px 22px 60px; }
 
 /* ------------------------------------------------------------ barra */
+/* La firma: quién es el dueño de esta plataforma. */
+.firma {
+  display: flex; align-items: center; gap: 12px;
+  padding: 9px 22px; background: var(--oscuro); color: #eef2f6;
+  font-size: 14px;
+}
+.monograma {
+  display: grid; place-items: center; width: 28px; height: 28px;
+  border-radius: 7px; background: var(--mqtt); color: #fff;
+  font-size: 12px; font-weight: 800; letter-spacing: .06em;
+}
+.firma-nombre { font-weight: 700; letter-spacing: .01em; }
+.firma-curso {
+  padding-left: 12px; border-left: 1px solid #3a4856;
+  color: #9fb0c0; font-size: 13px;
+}
+
 .barra {
   display: flex; flex-wrap: wrap; gap: 16px; align-items: center;
   justify-content: space-between; padding: 14px 22px;
@@ -485,9 +502,51 @@ main { padding: 18px 22px 60px; }
 .medida.alto .medida-n { color: var(--grave); }
 .medida-t { font-size: 12.5px; color: var(--suave); }
 
-.grafico { width: 100%; height: auto; display: block; }
-.grafico .serie { fill: none; stroke: var(--mqtt); stroke-width: 2.5; stroke-linejoin: round; }
-.grafico .umbral { stroke: var(--grave); stroke-width: 1.5; stroke-dasharray: 6 5; }
+/* Ocupa todo el ancho con el mismo alto en cualquier pantalla. El trazo no
+   se deforma al estirar (non-scaling-stroke). */
+.grafico { width: 100%; height: 150px; display: block; }
+.grafico .serie { fill: none; stroke: var(--mqtt); stroke-width: 2.5; stroke-linejoin: round;
+                  vector-effect: non-scaling-stroke; }
+.grafico .umbral { stroke: var(--grave); stroke-width: 1.5; stroke-dasharray: 6 5;
+                   vector-effect: non-scaling-stroke; }
+/* Donde la fila cumple el WHERE de la regla de alarmas. Tenue: es contexto,
+   la línea manda. Va con su leyenda en texto, nunca solo el color. */
+.grafico .franja { fill: var(--grave); opacity: .12; }
+.grafico .cursor { stroke: var(--texto); stroke-width: 1; opacity: .55;
+                   vector-effect: non-scaling-stroke; }
+.serie-titulo { margin: 16px 0 6px; font-size: 13px; font-weight: 600; color: var(--suave); }
+
+/* El marco recibe ratón, toque y teclado; encima del SVG van los puntos y el
+   tooltip, en HTML, para que no se deformen al estirar el SVG. */
+.grafico-marco { position: relative; cursor: crosshair; touch-action: pan-y; border-radius: 4px; }
+.grafico-marco:focus-visible { outline: 2px solid var(--mqtt); outline-offset: 3px; }
+
+/* Cada muestra: 8 px con un anillo del color de la tarjeta. La que cumple
+   el filtro cambia de FORMA (rombo), no solo de color. Se llama
+   grafico-punto porque .punto ya es el cuadro de color de cada servicio. */
+.grafico-punto { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px;
+  border-radius: 50%; background: var(--mqtt); box-shadow: 0 0 0 2px var(--papel);
+  pointer-events: none; transition: transform .15s ease-out; }
+.grafico-punto.cumple { background: var(--grave); border-radius: 1px; transform: rotate(45deg); }
+.grafico-punto.activo { transform: scale(1.6); }
+.grafico-punto.cumple.activo { transform: rotate(45deg) scale(1.6); }
+@media (prefers-reduced-motion: reduce) { .grafico-punto { transition: none; } }
+
+/* El valor manda y la etiqueta acompaña. No captura el ratón: si no, al
+   pasar por encima taparía el punto y parpadearía. */
+.tip { position: absolute; z-index: 10; pointer-events: none; padding: 8px 11px;
+  background: var(--papel); border: 1px solid var(--borde); border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(22, 32, 43, .16); font-size: 12.5px; line-height: 1.5;
+  white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--suave); }
+.tip strong { color: var(--texto); font-size: 14px; }
+.tip-hora { font-family: var(--mono); font-size: 12px; margin-bottom: 2px; }
+.tip-filtro { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--borde); color: var(--texto); }
+
+.clave-franja, .clave-rombo, .clave-circulo { display: inline-block; vertical-align: -1px; margin-right: 5px; }
+.clave-franja { width: 14px; height: 10px; border-radius: 2px; background: rgba(185, 28, 28, .28); }
+.clave-rombo { width: 8px; height: 8px; margin: 0 7px 0 2px; border-radius: 1px;
+  background: var(--grave); transform: rotate(45deg); }
+.clave-circulo { width: 8px; height: 8px; border-radius: 50%; background: var(--mqtt); }
 .ejes { display: flex; justify-content: space-between; font-size: 12.5px;
         font-family: var(--mono); margin-top: 4px; }
 .ejes .suave { color: var(--suave); }

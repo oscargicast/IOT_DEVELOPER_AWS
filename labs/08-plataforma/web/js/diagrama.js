@@ -117,25 +117,39 @@ export function partir(texto, anchoMax, anchoChar = 6.1) {
   return lineas.length ? lineas : [""];
 }
 
-// Una línea en SVG con los niveles que han ido llegando. Sin librerías.
-export function curva(filas, ancho = 640, alto = 150) {
+// Una línea en SVG con un campo (nivel, temp…) de las filas que han ido
+// llegando. Sin librerías. La x es la posición de la FILA, no del punto: así
+// dos curvas de las mismas filas quedan alineadas aunque a alguna fila le
+// falte el campo. Si hay umbral, entra en la escala para que su línea se vea
+// siempre, también cuando todo está por encima o por debajo.
+export function curva(filas, campo = "nivel", umbral = null, ancho = 640, alto = 150) {
+  const n = filas.length;
   const v = filas
-    .map((f) => ({ x: f.momento, y: Number(f.nivel) }))
+    .map((f, i) => ({ i, y: f[campo] == null ? NaN : Number(f[campo]) }))
     .filter((p) => !isNaN(p.y));
   if (v.length < 2) return null;
 
   const ys = v.map((p) => p.y);
+  if (umbral != null && !isNaN(umbral)) ys.push(umbral);
   let min = Math.min(...ys), max = Math.max(...ys);
   if (max - min < 1) max = min + 1;
 
   const m = 12;
-  const px = (i) => m + (i * (ancho - 2 * m)) / (v.length - 1);
+  const paso = (ancho - 2 * m) / (n - 1);
+  const px = (i) => m + i * paso;
   const py = (y) => alto - m - ((y - min) * (alto - 2 * m)) / (max - min);
+  // De una x del viewBox a la fila más cercana: el cursor apunta a una hora,
+  // no a una línea de 2 px.
+  const fila = (x) => Math.max(0, Math.min(n - 1, Math.round((x - m) / paso)));
 
   return {
-    linea: v.map((p, i) => `${px(i).toFixed(1)},${py(p.y).toFixed(1)}`).join(" "),
-    min, max, alto, ancho, enY: py,
-    desde: v[0].x, hasta: v[v.length - 1].x,
+    linea: v.map((p) => `${px(p.i).toFixed(1)},${py(p.y).toFixed(1)}`).join(" "),
+    // Cada muestra, en coordenadas del viewBox. Se pintan en HTML encima del
+    // SVG (el SVG se estira sin mantener proporción y un círculo saldría
+    // ovalado).
+    puntos: v.map((p) => ({ i: p.i, x: px(p.i), y: py(p.y) })),
+    min, max, alto, ancho, enX: px, enY: py, fila,
+    desde: filas[0].momento, hasta: filas[n - 1].momento,
   };
 }
 

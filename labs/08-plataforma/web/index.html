@@ -10,6 +10,12 @@
 
 <div id="app">
 
+  <div class="firma" v-if="autor">
+    <span class="monograma" aria-hidden="true">{{ iniciales }}</span>
+    <span class="firma-nombre">{{ autor }}</span>
+    <span class="firma-curso">Plataforma IoT en AWS</span>
+  </div>
+
   <header class="barra">
     <div>
       <h1>Tu sistema, entero</h1>
@@ -255,17 +261,100 @@
       </div>
 
       <div class="tarjeta" v-if="grafico">
-        <h2>El nivel, en el tiempo</h2>
-        <svg class="grafico" :viewBox="'0 0 ' + grafico.ancho + ' ' + grafico.alto">
-          <line v-if="yUmbral" class="umbral" x1="0" :x2="grafico.ancho"
-                :y1="yUmbral" :y2="yUmbral"></line>
-          <polyline class="serie" :points="grafico.linea"></polyline>
-        </svg>
+        <h2>El nivel y la temperatura, en el tiempo</h2>
+
+        <!-- El filtro es el WHERE de la regla de alarmas tal como está en tu
+             cuenta, no la bandera «alarma» que manda el dispositivo. -->
+        <p class="pista" v-if="filtro && condicionesFiltro.length">
+          <span class="clave-franja"></span><span class="clave-rombo"></span>
+          Franja y rombo: la regla <code>{{ filtro.regla }}</code> dispara cuando
+          <code>{{ filtro.donde }}</code>.
+          Lo cumplen <strong>{{ cuantasCumplen }}</strong> de {{ filas.length }} lecturas.
+          Pasa el ratón por el gráfico, o entra con Tab y usa las flechas.
+        </p>
+        <p class="pista" v-else-if="filtro">
+          El filtro de <code>{{ filtro.regla }}</code> es <code>{{ filtro.donde }}</code>:
+          no compara nivel ni temperatura, así que no hay franjas que dibujar.
+        </p>
+
+        <!-- viewBox fijo y no :viewBox. La plantilla vive en el HTML, y el
+             navegador pasa ":viewBox" a minúsculas antes de que Vue lo lea:
+             SVG ignora "viewbox" y la línea se quedaba en 640 px. Los 640 x
+             150 son los de curva() en diagrama.js. Dos gráficos y no uno con
+             dos escalas: % y °C no comparten eje. -->
+        <h3 class="serie-titulo">Nivel (%)</h3>
+        <div class="grafico-marco" tabindex="0"
+             aria-label="Nivel en %. Usa las flechas para recorrer las lecturas."
+             @pointermove="mover($event, 'nivel')" @pointerdown="mover($event, 'nivel')"
+             @pointerleave="salir" @focus="enfocar('nivel')" @blur="salir"
+             @keydown.left.prevent="pasar(-1)" @keydown.right.prevent="pasar(1)">
+          <svg class="grafico" viewBox="0 0 640 150" preserveAspectRatio="none" aria-hidden="true">
+            <rect v-for="(f, k) in franjas" :key="k" class="franja"
+                  :x="f.x" y="0" :width="f.w" height="150"></rect>
+            <line v-if="yUmbral" class="umbral" x1="0" :x2="grafico.ancho"
+                  :y1="yUmbral" :y2="yUmbral"></line>
+            <polyline class="serie" :points="grafico.linea"></polyline>
+            <line v-if="xCursor !== null" class="cursor" :x1="xCursor" :x2="xCursor"
+                  y1="0" y2="150"></line>
+          </svg>
+          <span v-for="p in grafico.puntos" :key="p.i" class="grafico-punto" aria-hidden="true"
+                :class="{ cumple: cumple(filas[p.i]), activo: p.i === cursor }"
+                :style="{ left: (p.x / grafico.ancho) * 100 + '%', top: (p.y / grafico.alto) * 100 + '%' }"></span>
+          <div v-if="tip && tip.serie === 'nivel'" class="tip" :style="tip.estilo" role="status">
+            <div class="tip-hora">{{ tip.hora }}</div>
+            <div><strong>{{ tip.nivel }} %</strong> nivel</div>
+            <div><strong>{{ tip.temp }} °C</strong> temp</div>
+            <div v-if="condicionesFiltro.length" class="tip-filtro">
+              <span :class="tip.cumple ? 'clave-rombo' : 'clave-circulo'"></span>
+              {{ tip.cumple ? "cumple el filtro: dispara" : "no cumple el filtro" }}
+            </div>
+          </div>
+        </div>
         <div class="ejes">
           <span>{{ hora(grafico.desde) }}</span>
-          <span class="suave">{{ grafico.min }} – {{ grafico.max }} %</span>
+          <span class="suave">
+            {{ grafico.min }} – {{ grafico.max }} %<template v-if="umbralNivel !== null"> · umbral {{ umbralNivel }} %</template>
+          </span>
           <span>{{ hora(grafico.hasta) }}</span>
         </div>
+
+        <template v-if="graficoTemp">
+          <h3 class="serie-titulo">Temperatura (°C)</h3>
+          <div class="grafico-marco" tabindex="0"
+               aria-label="Temperatura en °C. Usa las flechas para recorrer las lecturas."
+               @pointermove="mover($event, 'temp')" @pointerdown="mover($event, 'temp')"
+               @pointerleave="salir" @focus="enfocar('temp')" @blur="salir"
+               @keydown.left.prevent="pasar(-1)" @keydown.right.prevent="pasar(1)">
+            <svg class="grafico" viewBox="0 0 640 150" preserveAspectRatio="none" aria-hidden="true">
+              <rect v-for="(f, k) in franjas" :key="k" class="franja"
+                    :x="f.x" y="0" :width="f.w" height="150"></rect>
+              <line v-if="yUmbralTemp" class="umbral" x1="0" :x2="graficoTemp.ancho"
+                    :y1="yUmbralTemp" :y2="yUmbralTemp"></line>
+              <polyline class="serie" :points="graficoTemp.linea"></polyline>
+              <line v-if="xCursor !== null" class="cursor" :x1="xCursor" :x2="xCursor"
+                    y1="0" y2="150"></line>
+            </svg>
+            <span v-for="p in graficoTemp.puntos" :key="p.i" class="grafico-punto" aria-hidden="true"
+                  :class="{ cumple: cumple(filas[p.i]), activo: p.i === cursor }"
+                  :style="{ left: (p.x / graficoTemp.ancho) * 100 + '%', top: (p.y / graficoTemp.alto) * 100 + '%' }"></span>
+            <div v-if="tip && tip.serie === 'temp'" class="tip" :style="tip.estilo" role="status">
+              <div class="tip-hora">{{ tip.hora }}</div>
+              <div><strong>{{ tip.temp }} °C</strong> temp</div>
+              <div><strong>{{ tip.nivel }} %</strong> nivel</div>
+              <div v-if="condicionesFiltro.length" class="tip-filtro">
+                <span :class="tip.cumple ? 'clave-rombo' : 'clave-circulo'"></span>
+                {{ tip.cumple ? "cumple el filtro: dispara" : "no cumple el filtro" }}
+              </div>
+            </div>
+          </div>
+          <div class="ejes">
+            <span>{{ hora(graficoTemp.desde) }}</span>
+            <span class="suave">
+              {{ graficoTemp.min }} – {{ graficoTemp.max }} °C<template v-if="umbralTemp !== null"> · umbral {{ umbralTemp }} °C</template>
+            </span>
+            <span>{{ hora(graficoTemp.hasta) }}</span>
+          </div>
+        </template>
       </div>
 
       <div class="tarjeta" v-if="filas.length">

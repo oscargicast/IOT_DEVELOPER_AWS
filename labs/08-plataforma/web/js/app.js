@@ -42,6 +42,7 @@ createApp({
       lienzo: { w: 1280, h: 568, pasillo: 1000 },
       leyenda: [],
       equipo: "",
+      autor: "",
       demo: false,
       motivo: "",
 
@@ -67,10 +68,20 @@ createApp({
       consulta: { accion: "ultimas", n: 50, umbral: 90 },
       pidiendo: false,
       respuesta: null,
+      // La fila bajo el cursor en los gráficos (null = ninguna) y en qué
+      // gráfico está, que es donde sale el tooltip.
+      cursor: null,
+      cursorEn: "nivel",
     };
   },
 
   computed: {
+    // «Oscar Giraldo Castillo» → «OG»: nombre y primer apellido.
+    iniciales() {
+      return this.autor.split(/\s+/).filter(Boolean).slice(0, 2)
+        .map((p) => p[0].toUpperCase()).join("");
+    },
+
     // Las flechas con su camino ya calculado.
     aristasDibujo() {
       const por = {};
@@ -128,8 +139,83 @@ createApp({
               ...vistas.filter((k) => !primero.includes(k))];
     },
 
+    // El WHERE de la regla de alarmas, leído de la cuenta por el servidor.
+    filtro() {
+      return (this.respuesta && this.respuesta.filtro) || null;
+    },
+
+    // La línea del nivel: el umbral del filtro si la regla lo tiene; si no,
+    // el del resumen, como antes.
+    umbralNivel() {
+      const c = this.condicion("nivel");
+      if (c) return c.valor;
+      return this.resumen ? Number(this.resumen.umbral) : null;
+    },
+
+    umbralTemp() {
+      const c = this.condicion("temp");
+      return c ? c.valor : null;
+    },
+
     grafico() {
-      return curva(this.filas);
+      return curva(this.filas, "nivel", this.umbralNivel);
+    },
+
+    graficoTemp() {
+      return curva(this.filas, "temp", this.umbralTemp);
+    },
+
+    // Los tramos en que la fila cumple TODO el filtro: ahí la regla dispara.
+    // Cada fila ocupa de la mitad con la anterior a la mitad con la siguiente,
+    // y las seguidas se juntan en una sola franja.
+    franjas() {
+      const g = this.grafico, n = this.filas.length;
+      if (!g || !this.condicionesFiltro.length) return [];
+      const borde = (i) => (i < 0 ? 0 : i >= n - 1 ? g.ancho : (g.enX(i) + g.enX(i + 1)) / 2);
+      const tramos = [];
+      this.filas.forEach((f, i) => {
+        if (!this.cumple(f)) return;
+        const ultimo = tramos[tramos.length - 1];
+        if (ultimo && ultimo.hasta === i - 1) ultimo.hasta = i;
+        else tramos.push({ desde: i, hasta: i });
+      });
+      return tramos.map((t) => {
+        const x = borde(t.desde - 1);
+        return { x, w: borde(t.hasta) - x };
+      });
+    },
+
+    condicionesFiltro() {
+      return (this.filtro && this.filtro.condiciones) || [];
+    },
+
+    cuantasCumplen() {
+      return this.filas.filter((f) => this.cumple(f)).length;
+    },
+
+    // El tooltip: los valores de la fila bajo el cursor, junto a su punto en
+    // el gráfico donde está el cursor. Se da la vuelta cerca de los bordes
+    // para no salirse de la tarjeta.
+    tip() {
+      if (this.cursor === null) return null;
+      const f = this.filas[this.cursor];
+      const g = this.cursorEn === "temp" ? this.graficoTemp : this.grafico;
+      if (!f || !g) return null;
+      const p = g.puntos.find((q) => q.i === this.cursor);
+      const x = (g.enX(this.cursor) / g.ancho) * 100;
+      const y = p ? (p.y / g.alto) * 100 : 50;
+      const tx = x > 75 ? "calc(-100% - 14px)" : x < 25 ? "14px" : "-50%";
+      const ty = y > 45 ? "calc(-100% - 14px)" : "14px";
+      return {
+        serie: this.cursorEn,
+        hora: this.hora(f.momento), nivel: f.nivel, temp: f.temp,
+        cumple: this.cumple(f),
+        estilo: { left: x + "%", top: y + "%", transform: `translate(${tx}, ${ty})` },
+      };
+    },
+
+    xCursor() {
+      return this.cursor === null || !this.grafico ? null : this.grafico.enX(this.cursor);
     },
 
     // Cuánto hace del último mensaje, y si el equipo dejó de publicar.
@@ -148,9 +234,14 @@ createApp({
     },
 
     yUmbral() {
-      const g = this.grafico;
-      if (!g || !this.resumen) return null;
-      const u = Number(this.resumen.umbral);
+      const g = this.grafico, u = this.umbralNivel;
+      if (!g || u === null) return null;
+      return u < g.min || u > g.max ? null : g.enY(u);
+    },
+
+    yUmbralTemp() {
+      const g = this.graficoTemp, u = this.umbralTemp;
+      if (!g || u === null) return null;
       return u < g.min || u > g.max ? null : g.enY(u);
     },
   },
@@ -162,6 +253,8 @@ createApp({
     this.lienzo = a.lienzo;
     this.leyenda = a.leyenda;
     this.equipo = a.equipo;
+    this.autor = a.autor || "";
+    if (this.autor) document.title = `${this.autor} · Plataforma IoT`;
     this.demo = a.demo;
     this.motivo = a.motivo;
 
@@ -491,11 +584,55 @@ createApp({
           umbral: this.consulta.umbral,
         });
         this.respuesta = await (await fetch("/api/datos?" + p)).json();
+        this.cursor = null;
       } catch (e) {
         this.respuesta = { error: String(e), filas: [] };
       } finally {
         this.pidiendo = false;
       }
+    },
+
+    condicion(campo) {
+      return this.condicionesFiltro.find((c) => c.campo === campo) || null;
+    },
+
+    // ¿Esta fila pasa el WHERE de la regla de alarmas? Todas las condiciones
+    // a la vez (AND), con el mismo > o >= que tiene la SQL.
+    cumple(f) {
+      const cs = this.condicionesFiltro;
+      return cs.length > 0 && cs.every((c) => {
+        const v = Number(f[c.campo]);
+        return !isNaN(v) && (c.op === ">=" ? v >= c.valor : v > c.valor);
+      });
+    },
+
+    // El cursor es compartido: moverlo en un gráfico marca la misma fila en
+    // los dos. Apunta a la fila más cercana en x, así que no hace falta
+    // acertarle al punto: toda la columna es la zona de hover.
+    mover(ev, serie) {
+      const g = this.grafico;
+      if (!g) return;
+      const r = ev.currentTarget.getBoundingClientRect();
+      this.cursorEn = serie;
+      this.cursor = g.fila(((ev.clientX - r.left) / r.width) * g.ancho);
+    },
+
+    // Con el teclado: al entrar con Tab se muestra la última lectura.
+    enfocar(serie) {
+      this.cursorEn = serie;
+      if (this.cursor === null && this.filas.length) this.cursor = this.filas.length - 1;
+    },
+
+    salir() {
+      this.cursor = null;
+    },
+
+    // Con el teclado, flechas izquierda y derecha: lo mismo que con el ratón.
+    pasar(d) {
+      const n = this.filas.length;
+      if (!n) return;
+      const i = this.cursor === null ? n - 1 : this.cursor;
+      this.cursor = Math.max(0, Math.min(n - 1, i + d));
     },
 
     hora(iso) {
