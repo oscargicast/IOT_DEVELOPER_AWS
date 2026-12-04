@@ -221,8 +221,8 @@ if config.ENDPOINT and cert and llave and raiz and fallos == 0:
                    La política que crea el asistente solo deja conectarse con
                    los client-id de su propio ejemplo, no con '{config.ID}'.
                    Arréglalo así: consola -> Security -> Policies -> tu
-                   política -> Edit, y pega el contenido de politica-curso.json
-                   que está en esta carpeta (cambiando REGION y CUENTA).""",
+                   política -> Edit, y pega tal cual el contenido de
+                   politica-curso.json, que está en esta carpeta.""",
             )
         elif str(resultado["codigo"]) in ("Success", "0"):
             bien(f"conectado como '{config.ID}'")

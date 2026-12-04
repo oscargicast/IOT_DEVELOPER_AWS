@@ -5,7 +5,7 @@
       "Sid": "ConectarseSoloConSuPropioNombre",
       "Effect": "Allow",
       "Action": "iot:Connect",
-      "Resource": "arn:aws:iot:REGION:CUENTA:client/${iot:Connection.Thing.ThingName}"
+      "Resource": "arn:aws:iot:*:*:client/${iot:Connection.Thing.ThingName}"
     },
     {
       "Sid": "PublicarEnLosTopicsDelCurso",
@@ -14,13 +14,13 @@
         "iot:Publish",
         "iot:Receive"
       ],
-      "Resource": "arn:aws:iot:REGION:CUENTA:topic/fablab/planta1/*"
+      "Resource": "arn:aws:iot:*:*:topic/fablab/planta1/*"
     },
     {
       "Sid": "SuscribirseALosTopicsDelCurso",
       "Effect": "Allow",
       "Action": "iot:Subscribe",
-      "Resource": "arn:aws:iot:REGION:CUENTA:topicfilter/fablab/planta1/*"
+      "Resource": "arn:aws:iot:*:*:topicfilter/fablab/planta1/*"
     }
   ]
 }

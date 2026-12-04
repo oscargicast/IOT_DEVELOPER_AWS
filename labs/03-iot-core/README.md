@@ -161,8 +161,9 @@ Para arreglarlo:
    versión activa*).
 2. Cambia el editor de **Creador** a **JSON**.
 3. Borra lo que hay y pega el contenido de **`politica-curso.json`**, que está
-   en esta carpeta, sustituyendo `REGION` por la tuya y `CUENTA` por el número
-   de tu cuenta (lo ves en el ARN que muestra la misma pantalla).
+   en esta carpeta, tal cual. No hay que cambiar nada: el `*:*` de los ARN
+   ocupa el lugar de la región y la cuenta, y una política de IoT solo puede
+   autorizar cosas de la cuenta y la región donde la creaste.
 4. Marca **«establecer como versión activa»** antes de guardar, o la versión
    nueva no se aplica a nada.
 5. Vuelve a ejecutar el comprobador. Ahora sí: todo en verde.
