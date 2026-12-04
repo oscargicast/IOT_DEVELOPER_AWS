@@ -56,6 +56,8 @@ env/
 *.egg-info/
 
 # --- Herramientas y sistema ---
+# Lo que compila PlatformIO: cientos de MB que se regeneran con pio run.
+.pio/
 .vscode/
 .idea/
 .DS_Store
