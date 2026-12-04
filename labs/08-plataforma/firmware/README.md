@@ -21,6 +21,7 @@ PlatformIO tiene un entorno por cada familia, y **no son intercambiables**:
 |---|---|---|
 | `esp32dev` *(por defecto)* | ESP32 clásico: Dev Module, NodeMCU-32S, ESP-WROOM-32 | Si tu placa se vende como «ESP32-S», es esta |
 | `esp32s2` | ESP32-**S2** | Es **otro chip**, no un ESP32 con otro nombre. Compila, pero **no se ha probado en una placa real** |
+| `esp32s3` | ESP32-**S3** (DevKitC-1 y parecidas) | Otro chip más. Por su USB nativo sale como «USB JTAG/serial debug unit» |
 | `xiao_esp32c6` | Seeed XIAO ESP32-C6 | |
 
 «ESP32-S», «ESP-32S» y «ESP32-S2» se confunden mucho, y no tienen nada que
@@ -85,7 +86,7 @@ Desde esta carpeta (`labs/08-plataforma/firmware`):
 pio run -t upload
 ```
 
-Para otra placa, `-e esp32s2` o `-e xiao_esp32c6`.
+Para otra placa, `-e esp32s2`, `-e esp32s3` o `-e xiao_esp32c6`.
 
 ```powershell
 pio device monitor
@@ -166,6 +167,7 @@ estaba apagada más tiempo, pide la OTA otra vez.
 |---|---|
 | `esp32dev` | 72,6 % |
 | `esp32s2` | 69,2 % |
+| `esp32s3` | 68,7 % |
 | `xiao_esp32c6` | 85,1 % |
 
 La partición es **la mitad de la flash**: la otra mitad es el hueco donde se
@@ -178,6 +180,7 @@ deja la placa inservible si se corta a medias.
 |---|---|
 | `esp32dev` | **En una placa real** (ESP32-D0WD-V3): aprovisionamiento por MAC, y una OTA de `1.0.0` a `1.0.1` completa, con la confirmación tras reiniciar |
 | `esp32s2` | Solo compila. **No se ha probado en un S2 real** |
+| `esp32s3` | Compila. Aún no se ha probado en un S3 real |
 | `xiao_esp32c6` | Compila; la versión anterior del sketch llegó a probarse con el simulador, no en la placa |
 
 Esa OTA real necesitó **tres intentos**, y los dos fallos son la razón de que el

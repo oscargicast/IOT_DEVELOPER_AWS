@@ -61,7 +61,7 @@
 // ---------------------------------------------------------------------
 //  LA VERSIÓN DE ESTE FIRMWARE. Es lo único que cambias para una OTA.
 // ---------------------------------------------------------------------
-const char* VERSION_FIRMWARE = "1.0.0";
+const char* VERSION_FIRMWARE = "1.1.0";
 
 const int INTERVALO_MS = 10000;
 // El botón BOOT no está en el mismo pin en todas las placas.
@@ -96,6 +96,10 @@ String cuerpoRespuesta;
 String otaJob, otaUrl, otaSha, otaVersion;
 bool otaPendiente = false;
 
+// Por qué el router nos echó (o no nos dejó entrar) la última vez. Lo anota
+// el propio WiFi en un evento; explicarFalloWifi() lo imprime.
+volatile uint8_t motivoWifi = 0;
+
 
 // =====================================================================
 //  Lo de siempre: WiFi y hora
@@ -118,6 +122,10 @@ void explicarFalloWifi() {
     default:
       Serial.println("  Sin respuesta de \"" SECRETO_WIFI_SSID "\" todavía.");
   }
+  if (motivoWifi) {
+    Serial.printf("  Motivo que da el WiFi: %u (%s)\n", motivoWifi,
+                  WiFi.disconnectReasonName((wifi_err_reason_t)motivoWifi));
+  }
   // No se puede escanear con un intento de conexión a medias: devuelve -2.
   WiFi.disconnect();
   delay(300);
@@ -133,10 +141,38 @@ void explicarFalloWifi() {
   WiFi.scanDelete();
 }
 
+// Hay placas (S3 y C3 pequeñas, con la antena mal adaptada) que OYEN la red
+// pero, emitiendo a toda potencia, el router no las oye bien a ellas: no
+// llegan a entrar, o entran y luego se pierden los paquetes (DNS Failed,
+// start_ssl_client -1). Con menos potencia funcionan. La placa que lo
+// necesitó una vez lo apunta en la NVS y en el siguiente arranque ya
+// empieza así.
+bool potenciaBaja = false;
+
+void bajarPotencia() {
+  if (potenciaBaja) return;
+  WiFi.setTxPower(WIFI_POWER_8_5dBm);
+  potenciaBaja = true;
+  nvs.putBool("wifi_baja", true);
+  Serial.println("  Bajo la potencia de emisión a 8,5 dBm (y lo recuerdo).");
+}
+
 void conectarWifi() {
+  WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
+    motivoWifi = info.wifi_sta_disconnected.reason;
+  }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   WiFi.mode(WIFI_STA);
+  // Con repetidores o una red en malla hay varios puntos de acceso con el
+  // mismo nombre. Por defecto la placa se engancha al PRIMERO que encuentra,
+  // aunque esté lejos; así los mira todos y entra por el de más señal.
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
   WiFi.begin(SECRETO_WIFI_SSID, SECRETO_WIFI_PASSWORD);
+  if (nvs.isKey("wifi_baja")) {
+    WiFi.setTxPower(WIFI_POWER_8_5dBm);
+    potenciaBaja = true;
+  }
   Serial.print("WiFi \"" SECRETO_WIFI_SSID "\"");
+  if (potenciaBaja) Serial.print(" (potencia baja)");
   unsigned long inicio = millis();
   while (WiFi.status() != WL_CONNECTED) {
     delay(400);
@@ -146,7 +182,9 @@ void conectarWifi() {
       // Y se vuelve a intentar: el móvil se puede encender después.
       WiFi.disconnect();
       delay(500);
+      motivoWifi = 0;
       WiFi.begin(SECRETO_WIFI_SSID, SECRETO_WIFI_PASSWORD);
+      bajarPotencia();
       Serial.print("Reintento");
       inicio = millis();
     }
@@ -193,6 +231,10 @@ bool conectarMqtt(const char* cert, const char* llave, const String& cliente) {
   for (int i = 0; i < 5; i++) {
     if (mqtt.connect(cliente.c_str())) return true;
     Serial.printf("  MQTT rc=%d, reintento\n", mqtt.state());
+    // WiFi "conectado" pero sin poder ni preguntar la IP del endpoint: el
+    // router no nos oye bien. Un certificado malo no daría este fallo.
+    IPAddress ip;
+    if (!WiFi.hostByName(SECRETO_AWS_ENDPOINT, ip)) bajarPotencia();
     delay(2000);
   }
   return false;
@@ -623,8 +665,8 @@ void loop() {
   if (millis() - ultima > INTERVALO_MS) {
     ultima = millis();
     JsonDocument d;
-    d["nivel"] = random(300, 700) / 10.0;   // por debajo de 80: sin correos de alarma
-    d["temp"] = random(180, 280) / 10.0;
+    d["nivel1"] = random(300, 700) / 10.0;   // por debajo de 80: sin correos de alarma
+    d["temp2"] = random(180, 280) / 10.0;
     d["firmware"] = VERSION_FIRMWARE;
     d["ts"] = time(nullptr);
     String cuerpo;
